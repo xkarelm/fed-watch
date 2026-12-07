@@ -11,7 +11,6 @@ import json
 import os
 import threading
 import webbrowser
-from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -19,7 +18,7 @@ from fedwatch import llm  # noqa: F401  (loads .env on import)
 from fedwatch import rag
 from fedwatch import selfcheck  # noqa: F401  (registers v5 and v5-lite and patches run_rung: must come before the pipeline import)
 from fedwatch.diff import compute_diff, document_redline
-from fedwatch.pipeline import RUNGS, Doc, chat_rung, recent_docs, run_rung
+from fedwatch.pipeline import RUNGS, Doc, recent_docs, run_rung
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -52,9 +51,9 @@ ABOUT = {
 STATE = {
     "docs": [],                     # list[Doc], newest first
     "runs": {},                     # (rung, new_id, prior_id) -> serialized result
+    # keys come from .env only (loaded by fedwatch.llm at import); there is no settings screen
     "settings": {"api_key": os.getenv("PARLEY_API_KEY", ""), "base_url": os.getenv("PARLEY_BASE_URL", ""),
-                 "model": os.getenv("PARLEY_MODEL", ""), "tavily": os.getenv("TAVILY_API_KEY", ""),
-                 "brave": os.getenv("BRAVE_API_KEY", "")},
+                 "model": os.getenv("PARLEY_MODEL", ""), "tavily": os.getenv("TAVILY_API_KEY", "")},
     "source": "",
 }
 LOCK = threading.Lock()
@@ -203,11 +202,7 @@ class Handler(BaseHTTPRequestHandler):
                     ran=sorted({n for (_, n, _) in STATE["runs"]}), latest=latest_id(),
                     rungs=[dict(id=k, name=n, built=k in built, about=ABOUT.get(k, "")) for k, n in LADDER],
                     live=bool(s["api_key"] and s["base_url"] and s["model"]), model=s["model"],
-                    base_url=s["base_url"], has_key=bool(s["api_key"]),
-                    search=("tavily" if s["tavily"] else "brave" if s["brave"] else "duckduckgo")))
-            if u.path == "/api/doc":
-                d = STATE["docs"][int(q["id"])]
-                return self._send(200, dict(doc_meta(int(q["id"]), d), text=d.text))
+                    search="tavily" if s["tavily"] else "none"))
             if u.path == "/api/diff":
                 new, recent, _ = context(int(q["new"]))
                 if not recent:
@@ -264,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     s = STATE["settings"]
                     res = serialize(rung, run_rung(rung, new, prior, web_mode=b.get("web_mode", "live"),
-                                                   search_keys=dict(tavily=s["tavily"], brave=s["brave"]),
+                                                   search_keys=dict(tavily=s["tavily"]),
                                                    corpus=STATE["docs"], recent=recent,
                                                    **llm_kwargs()))
                     with LOCK:
@@ -272,22 +267,6 @@ class Handler(BaseHTTPRequestHandler):
                         save_runs()
                     out[rung] = res
                 return self._send(200, out)
-            if u.path == "/api/chat":
-                new, recent, _ = context(int(b["new"]))
-                prior = recent[0] if recent else None
-                if b["rung"] != "v0" and b["rung"] != "v4" and prior is None:
-                    return self._send(200, dict(answer="There is no earlier document of this type to compare with.", error=""))
-                ans = chat_rung(b["rung"], b["question"], new, prior, corpus=STATE["docs"],
-                                history=[(m["role"], m["text"]) for m in b.get("history", [])][-6:], **llm_kwargs())
-                return self._send(200, dict(answer=ans.text, error=ans.error))
-            if u.path == "/api/settings":
-                s = STATE["settings"]
-                for k in ("api_key", "base_url", "model", "tavily"):
-                    if b.get(k) is not None and (k not in ("api_key", "tavily") or b[k]):   # empty key field = keep current key
-                        s[k] = b[k].strip()
-                return self._send(200, dict(live=bool(s["api_key"] and s["base_url"] and s["model"]),
-                                            model=s["model"], has_key=bool(s["api_key"]),
-                                            search=("tavily" if s["tavily"] else "brave" if s["brave"] else "duckduckgo")))
             return self._send(404, {"error": "not found"})
         except Exception as e:                              # noqa: BLE001
             return self._send(500, {"error": f"{type(e).__name__}: {e}"})

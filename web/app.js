@@ -10,9 +10,8 @@ const S = {
   runs: {},            // results for the current release, by rung
   running: null,       // rung id or "all" while a request is in flight
   ranDocs: new Set(),  // doc ids with at least one run
-  chats: {},           // doc id -> [{role, text}]
-  diffs: {}, texts: {},
-  live: false, model: "", hasKey: false, baseUrl: "", search: "duckduckgo",
+  diffs: {},
+  live: false, model: "", search: "none",   // keys come from .env only
   webMode: "asof",     // v3: "live" or "asof" (only pages dated before the release); set per release by defaultWebMode()
 };
 
@@ -66,11 +65,9 @@ async function selectDoc(id) {
   S.webMode = defaultWebMode(id);
   await loadRuns(); renderAll();
   document.querySelector(".main").scrollTop = 0;
-  autoRun();
 }
-function setRung(id) { S.rung = id; renderTop(); renderMain(); renderRail(); autoRun(); }
-// The agent works on its own: if the selected rung has no saved result for this release, run it.
-function autoRun() { if (S.live && !S.running && !S.runs[S.rung] && canRun(S.rung)) run(S.rung); }
+// Nothing runs on its own: a model call happens only on "Run" or "Run all rungs".
+function setRung(id) { S.rung = id; renderTop(); renderMain(); renderRail(); }
 function setTab(t) { S.tab = t; renderMain(); }
 
 async function loadRuns() {
@@ -97,19 +94,6 @@ async function run(which) {
   S.running = null;
   if (S.newId !== forId) await loadRuns();
   renderAll();
-  autoRun();                  // start the run for whatever is on screen now, if it has none
-}
-async function ask(q) {
-  q = q.trim(); if (!q) return;
-  const key = pairKey(); const hist = (S.chats[key] ||= []);
-  hist.push({ role: "user", text: q }); hist.push({ role: "bot", text: "", pending: true });
-  renderMain();
-  try {
-    const r = await api("/api/chat", { rung: S.rung, question: q, new: S.newId,
-      history: hist.filter((m) => !m.pending).slice(0, -1).map((m) => ({ role: m.role === "bot" ? "assistant" : "user", text: m.text })) });
-    hist[hist.length - 1] = { role: "bot", text: r.answer };
-  } catch (e) { hist[hist.length - 1] = { role: "bot", text: "Error: " + e.message }; }
-  renderMain();
 }
 function download() {
   const r = S.runs[S.rung]; if (!r) return;
@@ -127,7 +111,7 @@ function renderTop() {
        <b>${r.id}</b><span>${esc(r.name)}</span></button>`).join("");
   const st = $("status");
   st.className = "status" + (S.live ? "" : " mock");
-  st.innerHTML = `<i></i>${S.live ? esc(S.model) : "Mock mode · add a key"}`;
+  st.innerHTML = `<i></i>${S.live ? esc(S.model) : "Mock mode · no key in .env"}`;
 }
 
 /* ------------------------------------------------------------------ render: main */
@@ -136,7 +120,7 @@ function renderMain() {
   if (S.newId === null) { m.innerHTML = `<div class="page"><div class="empty"><h3>No documents</h3><p>Run data/download_fed.py to build the corpus, then restart the server.</p></div></div>`; return; }
   const d = doc(S.newId);
   const busy = !!S.running;
-  const tabs = [["brief", "Brief"], ["changes", "Track changes"], ["compare", "Compare rungs"], ["ask", "Ask"], ["source", "Source"]];
+  const tabs = [["brief", "Brief"], ["changes", "Track changes"], ["compare", "Compare rungs"]];
   const order = S.docs.map((x, i) => ({ ...x, i })).sort((a, b) => (b.released + b.type).localeCompare(a.released + a.type));
   const asof = order.map((x) => `<option value="${x.i}" ${x.i === S.newId ? "selected" : ""}>${x.i === S.latest ? "Latest · " : ""}${esc(fmtLong(x.released))} · ${esc(TYPE_TITLE[x.type] || x.type)}</option>`).join("");
   const against = S.recent.length
@@ -172,8 +156,6 @@ function renderMain() {
   if (S.tab === "brief") p.innerHTML = briefPanel();
   if (S.tab === "changes") changesPanel(p);
   if (S.tab === "compare") p.innerHTML = comparePanel();
-  if (S.tab === "ask") askPanel(p);
-  if (S.tab === "source") sourcePanel(p);
 }
 
 function loadingBlock(label) {
@@ -190,7 +172,7 @@ function briefPanel() {
     return `<div class="empty"><h3>No ${S.rung} brief for this release yet</h3>
       <p>${esc(rungObj(S.rung).about || "")}</p>
       <button class="btn primary" data-act="run" ${ok && !S.running ? "" : "disabled"}>Run <span class="k">${S.rung}</span></button>
-      ${ok ? (S.live ? "" : `<p style="margin:14px auto 0">Add your Parley key (gear icon) and the agent runs automatically.</p>`) : `<p style="margin:14px auto 0">This rung needs an earlier release of the same type.</p>`}</div>`;
+      ${ok ? `<p style="margin:14px auto 0">${S.live ? "Run makes one model call (Run all rungs: one per rung)." : "Mock mode: no Parley key in .env, so Run returns placeholder output."}</p>` : `<p style="margin:14px auto 0">This rung needs an earlier release of the same type.</p>`}</div>`;
   }
   let h = "";
   if (r.error) h += `<div class="notice err">${esc(r.error)}</div>`;
@@ -420,31 +402,6 @@ function comparePanel() {
     <p class="cmp-note">Same release, one added capability per rung. Quotes = quoted phrases found word for word in the documents (checked in code). Coverage = code-found changes the brief addresses (v2 onward). Context = outside quotes found in their cited web source (v3) or archive passage (v4) · sources or passages used. Cost = tokens in + out · seconds.</p>`;
 }
 
-function askPanel(p) {
-  const hist = S.chats[pairKey()] || [];
-  const scope = S.rung === "v0" ? "At v0 the model has no documents, so it answers from memory."
-    : S.rung === "v4" ? "Searches the whole archive (everything public up to this document) and cites the passages."
-    : "Answers come only from this release and the previous one.";
-  const sugg = S.rung === "v4"
-    ? ["When did the Committee last describe growth as solid?", "Which members dissented in favor of a hike before?", "When was “extent and timing” language used, and what followed?"]
-    : ["What changed in the inflation language?", "Was there a dissent, and why?", "What stayed exactly the same?"];
-  p.innerHTML = `<p class="hint">Asking with <b>${S.rung}</b>. ${scope}</p>
-    ${hist.length ? "" : `<div class="suggest">${sugg.map((s) => `<button data-q="${esc(s)}">${esc(s)}</button>`).join("")}</div>`}
-    <div class="chat">${hist.map((m) => m.role === "user" ? `<div class="msg user">${esc(m.text)}</div>`
-      : `<div class="msg bot">${m.pending ? '<div class="spin"></div>' : `<div class="plain">${mdLite(m.text)}</div>`}</div>`).join("")}</div>
-    <form class="ask" id="ask"><input id="q" placeholder="${S.rung === "v4" ? "Ask the archive…" : "Ask about this release…"}" autocomplete="off"><button class="btn primary">Ask</button></form>`;
-  $("ask").onsubmit = (e) => { e.preventDefault(); const v = $("q").value; $("q").value = ""; ask(v); };
-}
-
-async function sourcePanel(p) {
-  const ids = [S.newId, S.priorId].filter((x) => x !== null);
-  p.innerHTML = loadingBlock("Loading text");
-  for (const id of ids) if (!S.texts[id]) S.texts[id] = (await api(`/api/doc?id=${id}`)).text;
-  if (S.tab !== "source") return;
-  p.innerHTML = `<div class="src">${ids.map((id, k) => `<div><h4>${k ? "Previous release" : "This release"} · ${esc(fmtLong(doc(id).released))}</h4>
-    <div class="txt">${esc(S.texts[id])}</div></div>`).join("")}</div>`;
-}
-
 /* ------------------------------------------------------------------ render: rail */
 function renderRail() {
   const r = S.runs[S.rung], ro = rungObj(S.rung);
@@ -452,7 +409,7 @@ function renderRail() {
   if (S.running && (S.running === S.rung || S.running === "all")) {
     h += `<h3>Run trace</h3><div class="loading"><div class="line"><div class="spin"></div>Working…</div></div>`;
   } else if (!r) {
-    h += `<h3>Run trace</h3><p class="muted">${S.live && canRun(S.rung) ? "Starting…" : "Not run on this release yet."}</p>`;
+    h += `<h3>Run trace</h3><p class="muted">Not run on this release yet.</p>`;
   } else {
     const q = r.quotes, cv = r.cover;
     h += `<h3>Run trace</h3><ul class="steps">` + r.steps.map((s) =>
@@ -506,32 +463,12 @@ function promptModal() {
   openModal(`<h2>Prompt sent at ${esc(S.rung)}</h2><p class="lead">Exactly what the model received. Long documents are shortened here for display only.</p>
     <label>System</label><pre>${esc(r.system)}</pre><label>User</label><pre>${esc(r.user)}</pre>`);
 }
-function settingsModal() {
-  openModal(`<h2>Model</h2><p class="lead">Parley (MIT's OpenAI-compatible gateway). Values from .env are loaded at start; changes here last until the server stops. The key never leaves your computer except to call Parley.</p>
-    <form id="settings">
-      <label>API key</label><input id="s-key" type="password" placeholder="${S.hasKey ? "Saved · leave empty to keep" : "Paste your Parley key"}" autocomplete="off">
-      <label>Base URL</label><input id="s-url" value="${esc(S.baseUrl)}" placeholder="https://parley.api.mit.edu/v1">
-      <label>Model</label><input id="s-model" value="${esc(S.model)}" placeholder="claude-sonnet-5-5">
-      <label>Tavily key for web search (optional · now using ${esc(S.search)})</label><input id="s-tavily" type="password" placeholder="${S.search === "tavily" ? "Saved · leave empty to keep" : "Without it, v3 uses DuckDuckGo (best effort)"}" autocomplete="off">
-      <div class="row-end"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>
-    </form>`, true);
-  $("settings").onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api("/api/settings", { api_key: $("s-key").value, base_url: $("s-url").value, model: $("s-model").value, tavily: $("s-tavily").value });
-      Object.assign(S, { live: r.live, model: r.model, hasKey: r.has_key, search: r.search, baseUrl: $("s-url").value.trim() });
-      closeModal(); renderTop(); toast(r.live ? "Connected settings saved" : "Saved. Mock mode until key, URL and model are all set.");
-    } catch (err) { toast(err.message); }
-  };
-}
-
 /* ------------------------------------------------------------------ events */
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.rung && t.closest("#ladder")) return setRung(t.dataset.rung);
   if (t.dataset.tab) return setTab(t.dataset.tab);
   if (t.dataset.web) { S.webMode = t.dataset.web; return renderMain(); }
-  if (t.dataset.q) return ask(t.dataset.q);
   const a = t.dataset.act;
   if (a === "run") return run(S.rung);
   if (a === "run-all") return run("all");
@@ -540,7 +477,6 @@ document.addEventListener("click", (e) => {
   if (a === "download") return download();
   if (a === "prompt") return promptModal();
   if (a === "close") return closeModal();
-  if (t.id === "btn-settings") return settingsModal();
   if (t.id === "modal-close") return closeModal();
 });
 document.addEventListener("change", (e) => { if (e.target.id === "asof") selectDoc(Number(e.target.value)); });
@@ -553,7 +489,7 @@ document.addEventListener("keydown", (e) => {
 (async function init() {
   try {
     const st = await api("/api/state");
-    Object.assign(S, { docs: st.docs, rungs: st.rungs, source: st.source, live: st.live, model: st.model, hasKey: st.has_key, baseUrl: st.base_url, search: st.search,
+    Object.assign(S, { docs: st.docs, rungs: st.rungs, source: st.source, live: st.live, model: st.model, search: st.search,
       ranDocs: new Set(st.ran || []) });
     const built = S.rungs.filter((r) => r.built);
     S.rung = built.length ? built[built.length - 1].id : "v0";
@@ -562,5 +498,4 @@ document.addEventListener("keydown", (e) => {
     if (S.newId !== null) await loadRuns();
   } catch (e) { toast("Could not reach the server: " + e.message); }
   renderAll();
-  autoRun();
 })();

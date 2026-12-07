@@ -251,7 +251,7 @@ def main():
                 t0 = time.time()
                 try:
                     res = run_rung(rung, new, prior, web_mode="offline" if a.dry_run else "asof", search_keys=dict(
-                        tavily=os.getenv("TAVILY_API_KEY", ""), brave=os.getenv("BRAVE_API_KEY", "")),
+                        tavily=os.getenv("TAVILY_API_KEY", "")),
                         corpus=docs, recent=recent)
                 except Exception as e:   # noqa: BLE001  keep going; record the failure
                     print(f"  ! {rung} pair {p}: {type(e).__name__}: {e}")

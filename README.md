@@ -23,7 +23,7 @@ python server.py
 
 Open **http://localhost:8000** and select **v5lite**. Under **Release**, choose **October 28, 2026 · FOMC statement**. The saved brief flags mixed signals. Open **Track changes** or **Download PDF brief**. Then try **December 18, 2024 · FOMC statement**. The model called it hawkish and raised no flag. The reviewer labeled it mixed.
 
-Both examples work without a key. For live generation, copy `.env.example` to `.env`, set `PARLEY_API_KEY`, confirm `PARLEY_BASE_URL` and `PARLEY_MODEL`, and restart. Selecting an uncached release or version then triggers a model call.
+Both examples work without a key. For live generation, copy `.env.example` to `.env`, set `PARLEY_API_KEY`, confirm `PARLEY_BASE_URL` and `PARLEY_MODEL` (and `TAVILY_API_KEY` for v3 web search), and restart: keys are read from `.env` only. Nothing runs on its own: **Run** makes one model call and **Run all rungs** one per rung, each costing money.
 
 ## Evaluation
 
@@ -35,3 +35,5 @@ python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx \
 ```
 
 [Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes per version](docs/rungs/)
+
+The early Streamlit prototypes of v0 to v2 were removed from the tree; they remain in git history (folders `v0/` to `v2/` in commit `f93ed8a`).

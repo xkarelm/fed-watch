@@ -1,9 +1,6 @@
 """v3: web search done by code. The model only proposes queries and interprets what comes back.
 
-Providers, in order of preference:
-  Tavily      set TAVILY_API_KEY   (free tier; most reliable)
-  Brave       set BRAVE_API_KEY
-  DuckDuckGo  no key needed; best effort (HTML results page, can rate-limit)
+Provider: Tavily only (set TAVILY_API_KEY in .env). Without the key, v3 runs with no web sources and says so.
 
 Look-ahead control:
   mode="live"   keep every result (what a strategist wants on the day)
@@ -11,12 +8,9 @@ Look-ahead control:
                 (use this for evaluation, so the model cannot see what happened later)
 """
 import concurrent.futures as cf
-import html
-import os
 import re
-from datetime import date
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import urlparse
 
 import requests
 
@@ -54,45 +48,7 @@ def _tavily(q, n, key):
             for x in r.json().get("results", [])]
 
 
-def _brave(q, n, key):
-    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=TIMEOUT,
-                     params=dict(q=q, count=n), headers={"X-Subscription-Token": key, "Accept": "application/json"})
-    r.raise_for_status()
-    return [dict(title=x.get("title", ""), url=x.get("url", ""), snippet=_strip_tags(x.get("description", "")),
-                 date=(x.get("page_age") or "")[:10], text="")
-            for x in r.json().get("web", {}).get("results", [])]
-
-
-def _ddg(q, n, _key=None):
-    r = requests.post("https://html.duckduckgo.com/html/", data={"q": q}, headers={"User-Agent": UA}, timeout=TIMEOUT)
-    r.raise_for_status()
-    out = []
-    links = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
-    snips = re.findall(r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
-    for i, (href, title) in enumerate(links[:n]):
-        href = html.unescape(href)
-        if "uddg=" in href:
-            href = unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
-        if href.startswith("//"):
-            href = "https:" + href
-        out.append(dict(title=_strip_tags(title), url=href, snippet=_strip_tags(snips[i]) if i < len(snips) else "",
-                        date="", text=""))
-    return out
-
-
-def provider(keys: dict):
-    if keys.get("tavily"):
-        return "tavily", lambda q, n: _tavily(q, n, keys["tavily"])
-    if keys.get("brave"):
-        return "brave", lambda q, n: _brave(q, n, keys["brave"])
-    return "duckduckgo", lambda q, n: _ddg(q, n)
-
-
 # ------------------------------------------------------------------ page text + date
-def _strip_tags(s: str) -> str:
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
-
-
 class _Text(HTMLParser):
     SKIP = {"script", "style", "nav", "header", "footer", "form", "noscript", "svg", "aside", "button"}
     BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "tr", "article", "section", "blockquote"}
@@ -180,7 +136,11 @@ def excerpt(text: str, terms, limit: int = 1800) -> str:
 def search(queries, cutoff: str = "", mode: str = "live", keys=None, per_query: int = 6, keep: int = 4):
     """Run queries, fetch pages, apply the date rule, rank official sources first.
     Returns dict(provider, results=[kept], dropped=[{url, reason}], errors=[...])."""
-    name, fn = provider(keys or {})
+    name, key = "tavily", (keys or {}).get("tavily")
+    if not key:
+        return dict(provider=name, results=[], dropped=[], errors=["tavily: no TAVILY_API_KEY in .env, web search skipped"],
+                    mode=mode, cutoff=cutoff)
+    fn = lambda q, n: _tavily(q, n, key)                     # noqa: E731
     seen, pool, errors = set(), [], []
     for q in queries:
         try:
@@ -221,6 +181,3 @@ def search(queries, cutoff: str = "", mode: str = "live", keys=None, per_query: 
         r.pop("text", None)
     return dict(provider=name, results=kept, dropped=dropped, errors=errors, mode=mode, cutoff=cutoff)
 
-
-def today() -> str:
-    return date.today().isoformat()
