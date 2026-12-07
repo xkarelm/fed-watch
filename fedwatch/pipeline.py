@@ -7,11 +7,31 @@ import re
 from .diff import compute_diff, coverage, format_for_prompt, verify_phrases, verify_quotes
 from .llm import LLMResult, call_llm
 
-V0_SYSTEM = (
-    "You are a macro strategist's assistant. When given a central-bank document, "
-    "write a short note with two headings: WHAT CHANGED and WHAT IT MEANS "
-    "(for rates and risk)."
-)
+V0_SYSTEM = """You are a senior macro research assistant writing for a rates strategist who has five minutes.
+A new central-bank document was just published. You are told only its type and date: you are NOT given its text, the previous document, or any other document.
+Write the same macro note the desk always gets, as your best prior guess of how this release compares with the previous one of the same kind.
+
+RULES
+1. You have not seen the document. Do not claim to know its wording, and do not quote anything.
+2. "lean" is your best guess of the direction relative to the previous document of the same kind (a move toward less tightening is Dovish, toward more tightening is Hawkish).
+3. "confidence" must be "Low".
+4. "changes" and "unchanged" must be empty lists.
+5. "limits" must say that you did not see the document, so the note is a guess.
+
+OUTPUT FORMAT
+Return ONLY one JSON object. No markdown, no code fences, no text before or after. Exactly these keys:
+{
+  "lean": "Hawkish" | "Dovish" | "Neutral" | "No material change",
+  "confidence": "Low",
+  "summary": "one or two plain sentences, under 40 words",
+  "arguments": {"for": ["2 or 3 short arguments for this lean, from general knowledge only"],
+                "against": ["1 or 2 strongest arguments against it"]},
+  "changes": [],
+  "unchanged": [],
+  "implications": [{"text": "inference for the policy path, rates or risk, under 30 words", "assumption": "the assumption behind it, under 15 words"}],
+  "limits": "one sentence saying the document was not seen, so this is a guess"
+}"""
+V0_LIMITS = "The model did not see the document: this note is a guess from its date and type only."
 
 
 @dataclass
@@ -34,23 +54,28 @@ class RunResult:
 
 
 def run_v0(doc: Doc, **llm_kwargs) -> RunResult:
-    """v0: model alone. It gets only metadata (date, type, speaker), never the text.
-    Expected: generic or hallucinated output. This is the baseline to beat."""
-    who = f" by {doc.speaker}" if doc.speaker else ""
-    user = (
-        f"A new Federal Reserve {doc.doc_type}{who} was published on {doc.date}. "
-        "Write the macro note: what changed versus the previous one, and what it means."
-    )
+    """v0: model alone. It gets only the document's date and type, never the text. This is the baseline to beat.
+    It returns the same JSON note as the other rungs (a best prior guess), so it can be scored the same way;
+    code enforces the parts that must hold: confidence Low, no changes, no quotes, limits says it did not see the text."""
+    user = (f"A new Federal Reserve {doc.doc_type} was published on {doc.date}. You are not given its text. "
+            "Write the macro note as your best prior guess, following the rules and format.")
+    llm_kwargs.setdefault("max_tokens", 4000)   # the gateway counts hidden reasoning as output
     res = call_llm(V0_SYSTEM, user, **llm_kwargs)
-    steps = [("Fetch document", "skipped at v0 (model gets metadata only)"),
+    nt = parse_note(res.text)
+    if nt is not None:
+        dropped = len(nt["changes"]) + len(nt["unchanged"])
+        nt.update(confidence="Low", changes=[], unchanged=[])
+        lim = str(nt.get("limits") or "").strip()
+        nt["limits"] = lim if "not see" in lim.lower() or "not seen" in lim.lower() else (V0_LIMITS + (" " + lim if lim else "")).strip()
+        fmt = "done in code: confidence Low, no changes, no quotes" + (f" ({dropped} invented entries removed)" if dropped else "")
+    else:
+        fmt = "skipped: not valid JSON, shown as plain text"
+    steps = [("Fetch document", "skipped at v0 (model gets date and type only)"),
              ("Diff vs prior", "not available until v2"),
              ("Retrieve context", "not available until v4"),
-             ("Draft note", f"done ({res.mode})")]
-    return RunResult("v0", V0_SYSTEM, user, res, steps)
-
-
-def chat_v0(question: str, **llm_kwargs) -> LLMResult:
-    return call_llm(V0_SYSTEM, question, **llm_kwargs)
+             ("Draft note", f"done ({res.mode})"),
+             ("Format check", fmt)]
+    return RunResult("v0", V0_SYSTEM, user, res, steps, dict(note=nt) if nt is not None else {})
 
 
 # ---------------------------------------------------------------------------
@@ -91,11 +116,6 @@ Return ONLY one JSON object. No markdown, no code fences, no text before or afte
   "limits": "one sentence on what these documents cannot tell us"
 }
 List material changes first, most important first, at most 6 material entries; put all routine edits into ONE entry with "material": false. Write "topic" as a short headline a reader understands without the documents (for example "Two dissents for a hike"). Do not put change ids inside "arguments" text; refer to changes by their topic instead. Use "No material change" with an empty "changes" list when nothing material changed."""
-
-V1_CHAT_SYSTEM = """You answer follow-up questions from a rates strategist about two central-bank documents (NEWEST and PRIOR) given below.
-Use only those documents. Quote exact words in double quotes and say which document they come from.
-If the answer is not in the two documents, say "Not in these documents." Do not use outside knowledge."""
-
 
 def _close_json(s: str) -> str:
     """Append the brackets/quotes needed to close a truncated JSON prefix."""
@@ -187,16 +207,6 @@ def run_v1(new: Doc, prior: Doc, recent=None, **llm_kwargs) -> RunResult:
     nt = parse_note(res.text)
     return RunResult("v1", V1_SYSTEM, user, res, steps,
                      dict(note=nt, quotes=check_note(res.text, nt, new.text, prior.text, *[d.text for d in earlier])))
-
-
-def chat_v1(question: str, new: Doc, prior: Doc, history=None, **llm_kwargs) -> LLMResult:
-    convo = ""
-    for who, msg in (history or [])[-6:]:
-        convo += f"{who.upper()}: {msg}\n"
-    user = (_block("newest_document", new) + "\n\n" + _block("prior_document", prior) +
-            (f"\n\nConversation so far:\n{convo}" if convo else "") + f"\n\nQuestion: {question}")
-    llm_kwargs.setdefault("max_tokens", 800)
-    return call_llm(V1_CHAT_SYSTEM, user, **llm_kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -353,14 +363,6 @@ def run_rung(rung: str, new: Doc, prior: Doc, web_mode: str = "live", search_key
     return run_v2(new, prior, recent=recent, **kw)
 
 
-def chat_rung(rung: str, question: str, new: Doc, prior: Doc, history=None, corpus=None, **kw) -> LLMResult:
-    if rung == "v0":
-        return chat_v0(question, **kw)      # the model alone has no documents
-    if rung == "v4" and corpus:
-        return chat_v4(question, new, corpus, history=history, **kw)
-    return chat_v1(question, new, prior, history=history, **kw)
-
-
 # ---------------------------------------------------------------------------
 # v3: web search. The model proposes queries; code searches, fetches, applies the date rule
 # and ranks official sources first; the model drafts with numbered sources; code checks
@@ -514,20 +516,6 @@ V4_SYSTEM = (V2_SYSTEM.replace("OUTPUT FORMAT", V4_HIST_RULES + "OUTPUT FORMAT",
                       '"note": "one sentence: how the earlier use compares"}],\n'
                       '  "limits": "one sentence on what these documents cannot tell us"', 1))
 
-V4_CHAT_SYSTEM = """You answer a rates strategist's questions from numbered ARCHIVE PASSAGES of Federal Reserve documents (statements, minutes, press conferences, speeches), retrieved by code.
-Use only the passages. Cite them like [2] and quote exact words in double quotes. Name the document type and date when you cite.
-If the passages do not answer the question, say "Not in the retrieved passages." Do not use outside knowledge."""
-
-
-def _fmt_date(s: str) -> str:
-    from datetime import date as _date
-    try:
-        d = _date.fromisoformat(s)
-        return f"{d:%b} {d.day}, {d.year}"
-    except (ValueError, TypeError):
-        return s
-
-
 def _passage_block(n: int, c: dict, out: dict) -> str:
     who = f' speaker="{c["speaker"]}"' if c.get("speaker") else ""
     nxt = (f'next meeting {out["next_date"]}: {out["next"]}; over the next {out["over"]} meetings: {out["total"]}'
@@ -620,21 +608,3 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, **llm_kwargs) -> RunR
                                    preview=h["text"][:220]) for h in passages])
     return RunResult("v4", V4_SYSTEM, user, merged, steps,
                      dict(note=nt, diff=d, quotes=q, cover=cov, rag=rag_view, hist=hist))
-
-
-def chat_v4(question: str, new: Doc, corpus, history=None, **llm_kwargs) -> LLMResult:
-    """Archive recall: search everything public up to the selected document, answer with citations."""
-    from . import rag
-    idx = rag.get_index(corpus)
-    hits = idx.search(question, cutoff=rag.available(new), k=6, inclusive=True)
-    convo = "".join(f"{w.upper()}: {m}\n" for w, m in (history or [])[-6:])
-    blocks = "\n\n".join(_passage_block(n, h, {}) for n, h in enumerate(hits, 1))
-    user = ("<archive_passages>\n" + (blocks or "(nothing found)") + "\n</archive_passages>\n\n"
-            + (f"Conversation so far:\n{convo}\n" if convo else "") + f"Question: {question}")
-    llm_kwargs.setdefault("max_tokens", 4000)
-    res = call_llm(V4_CHAT_SYSTEM, user, **llm_kwargs)
-    if hits:
-        res.text += "\n\nSources:\n" + "\n".join(
-            f"- [{n}] {_fmt_date(h['date'])} {h['type']}{(' (' + h['speaker'] + ')') if h.get('speaker') else ''}"
-            + (f" ({h['url']})" if h.get("url") else "") for n, h in enumerate(hits, 1))
-    return res

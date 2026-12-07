@@ -1,0 +1,10 @@
+time,rung,pair,repeat,mode,error,truncated,tokens_in,tokens_out,seconds,cost_usd,real_shifts,found,found_rate,direction_rate,direction_right,direction_scored,verdict_label,verdict_agent,verdict_ok,noise,noise_rows,quotes_ok,quotes_total,parsed,escalated
+2026-12-06 22:13,v0,15,1,live,,False,426,693,7.2,0.0078,3,0,0.0,,0,0,Dovish,Dovish,True,0,7,,,True,
+2026-12-06 22:13,v0,16,1,live,,False,426,372,5.1,0.0046,1,0,0.0,,0,0,No material change,No material change,True,0,0,,,True,
+2026-12-06 22:14,v0,17,1,live,,False,426,405,4.7,0.0049,2,0,0.0,,0,0,Neutral,Hawkish,False,0,2,,,True,
+2026-12-06 22:14,v0,18,1,live,,False,426,415,5.3,0.005,1,0,0.0,,0,0,Dovish,Hawkish,False,0,1,,,True,
+2026-12-06 22:14,v0,19,1,live,,False,426,386,5.2,0.0047,5,0,0.0,,0,0,Dovish,Dovish,True,0,3,,,True,
+2026-12-06 22:14,v0,20,1,live,,False,426,461,5.3,0.0055,4,0,0.0,,0,0,Dovish,Dovish,True,0,4,,,True,
+2026-12-06 22:14,v0,21,1,live,,False,426,399,5.0,0.0048,5,0,0.0,,0,0,Neutral,Dovish,False,0,1,,,True,
+2026-12-06 22:14,v0,22,1,live,,False,426,801,7.9,0.0089,3,0,0.0,,0,0,Neutral,Hawkish,False,0,1,,,True,
+2026-12-06 22:14,v0,23,1,live,,False,426,626,6.6,0.0071,4,0,0.0,,0,0,Hawkish,Hawkish,True,0,2,,,True,

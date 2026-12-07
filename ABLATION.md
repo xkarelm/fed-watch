@@ -46,7 +46,7 @@ All rungs judge direction **relative to the previous statement** (a hike followe
 
 | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|---|
-| v0 | 0/48 | n/a | 0/17 | 0 | n/a | 0.008 | 8.0 | |
+| v0 | 0/48 | n/a | 6/17 | 0 | n/a | 0.005 | 5.1 | |
 | v1 | 45/48 | 36/45 (80%) | 15/17 | 5 | 190/193 | 0.023 | 12.4 | |
 | v2 | 48/48 | 33/43 (77%) | 14/17 | 7 | 179/180 | 0.018 | 10.6 | |
 | v3 | 48/48 | 31/45 (69%) | 11/17 | 6 | 173/176 | 0.025 | 22.2 | |
@@ -54,10 +54,13 @@ All rungs judge direction **relative to the previous statement** (a hike followe
 | v5 | 48/48 | 42/47 (89%) | 17/17 | 7 | 169/169 | 0.042 | 24.7 | 5/5 · 1/12 |
 | **v5-lite** | **48/48** | **44/47 (94%)** | **17/17** | **4** | **178/178** | **0.029** | **19.2** | **5/5 · 0/12** |
 
+v0 originally returned plain text, which the scorer could not read; re-run with the JSON format on Dec 6, 2026. The v0 rows come from `results/dev_v0_json/` and `results/holdout_v0_json/`; every other row from `results/dev/` and `results/holdout/`.
+
 ## Results: unseen set (9 pairs, frozen agent, one run per pair)
 
 | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|---|
+| v0 | 0/28 | n/a | 5/9 | 0 | n/a | 0.005 | 5.3 | |
 | v2 | 28/28 | 24/27 (89%) | 5/9 | 2 | 89/91 | 0.017 | 9.6 | |
 | v4 | 28/28 | 23/28 (82%) | 6/9 | 3 | 94/94 | 0.025 | 12.1 | |
 | v5 | 28/28 | 23/27 (85%) | 5/9 | 2 | 87/87 | 0.026 | 11.9 | 0/3 · 0/6 |
@@ -78,6 +81,7 @@ All rungs judge direction **relative to the previous statement** (a hike followe
 - Scoring fixes after reading real runs: merged minor change ids no longer count as misses; when the note cites change ids, those are trusted over text matching; direction is pooled over shifts (the median overstated v1); housekeeping grouped with a real shift is not noise.
 - Escalation rule tightened: in development the model's own "review needed" comments fired on 7 of 12 clear meetings (often "market pricing is not in the documents"), which made the flag useless. The flag now fires only on what code can verify (cut-off note, inexact quote, missed change, mixed lean). The model's comments are still shown in the note.
 - Prompt: one sentence added so that direction and lean are judged relative to the previous statement, and the summary states the absolute stance.
+- v0 re-run (Dec 6, 2026; a paid re-run of 26 notes, $0.15, not a rescore): v0 now returns the same JSON note as the other rungs (a best guess from date and type, confidence Low, no changes, no quotes; output limit 4,000 tokens). The old development row, kept for the record (plain text, output limit 800 tokens, unreadable by the scorer, so the overall call could not be scored): | v0 | 0/48 | n/a | 0/17 | 0 | n/a | 0.008 | 8.0 |. Its runs are still in `results/dev/`.
 
 ## Limits
 
