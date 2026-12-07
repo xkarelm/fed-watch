@@ -1,6 +1,6 @@
 # Fed-Watch: ablation log
 
-Final version, Dec 6, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in [`docs/rungs/`](docs/rungs/) (`V0.md` to `V4.md`, and `V5.md` for v5 and v5-lite).
+Final version, Dec 7, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in [`docs/rungs/`](docs/rungs/) (`V0.md` to `V4.md`, and `V5.md` for v5 and v5-lite).
 
 ## The ladder
 
@@ -50,11 +50,11 @@ All rungs judge direction **relative to the previous statement** (a hike followe
 | v1 | 45/48 | 36/45 (80%) | 15/17 | 5 | 190/193 | 0.023 | 12.4 | |
 | v2 | 48/48 | 33/43 (77%) | 14/17 | 7 | 179/180 | 0.018 | 10.6 | |
 | v3 | 48/48 | 31/45 (69%) | 11/17 | 6 | 173/176 | 0.025 | 22.2 | |
-| v4 | 48/48 | 33/47 (70%) | 14/17 | 6 | 178/178 | 0.030 | 15.5 | |
-| v5 | 48/48 | 42/47 (89%) | 17/17 | 7 | 169/169 | 0.042 | 24.7 | 5/5 · 1/12 |
+| v4 | 48/48 | 37/45 (82%) | 13/17 | 6 | 177/177 | 0.029 | 13.9 | |
+| v5 | 48/48 | 41/46 (89%) | 17/17 | 4 | 172/172 | 0.041 | 21.5 | 5/5 · 0/12 |
 | **v5-lite** | **48/48** | **44/47 (94%)** | **17/17** | **4** | **178/178** | **0.029** | **19.2** | **5/5 · 0/12** |
 
-v0 originally returned plain text, which the scorer could not read; re-run with the JSON format on Dec 6, 2026. The v0 rows come from `results/dev_v0_json/` and `results/holdout_v0_json/`; every other row from `results/dev/` and `results/holdout/`.
+v0 originally returned plain text, which the scorer could not read; re-run with the JSON format on Dec 6, 2026. The v0 rows come from `results/dev_v0_json/` and `results/holdout_v0_json/`; the v4 and v5 rows from `results/dev_ragfix/` and `results/holdout_ragfix/` (re-run Dec 7, 2026, see Limits); every other row from `results/dev/` and `results/holdout/`. Combined scorecard: [`results/summary_final.md`](results/summary_final.md).
 
 ## Results: unseen set (9 pairs, frozen agent, one run per pair)
 
@@ -62,16 +62,16 @@ v0 originally returned plain text, which the scorer could not read; re-run with 
 |---|---|---|---|---|---|---|---|---|
 | v0 | 0/28 | n/a | 5/9 | 0 | n/a | 0.005 | 5.3 | |
 | v2 | 28/28 | 24/27 (89%) | 5/9 | 2 | 89/91 | 0.017 | 9.6 | |
-| v4 | 28/28 | 23/28 (82%) | 6/9 | 3 | 94/94 | 0.025 | 12.1 | |
-| v5 | 28/28 | 23/27 (85%) | 5/9 | 2 | 87/87 | 0.026 | 11.9 | 0/3 · 0/6 |
+| v4 | 28/28 | 23/27 (85%) | 5/9 | 3 | 91/91 | 0.024 | 11.4 | |
+| v5 | 28/28 | 24/27 (89%) | 5/9 | 1 | 90/90 | 0.025 | 11.1 | 0/3 · 0/6 |
 | **v5-lite** | **28/28** | **25/28 (89%)** | **6/9** | **2** | **89/89** | **0.019** | **10.7** | **1/3 · 0/6** |
 
 ## What we learned
 
-1. **The model alone cannot find changes (v0: 0/48).** It never sees the text; its overall call is a guess from the date, yet it gets 6/17, and 5/9 on unseen meetings (the same as v2 and v5), likely because the model has seen the 2024 meetings in training.
+1. **The model alone cannot find changes (v0: 0/48).** It never sees the text; its overall call is a guess from the date, yet it gets 6/17, and 5/9 on unseen meetings (the same as v2, v4 and v5), likely because the model has seen the 2024 meetings in training.
 2. **The code diff makes the agent complete (v2: 48/48, from 45/48), and cheaper and faster.** Finding changes is exact work, so code does it.
 3. **Web search made it worse (v3: 69% direction, 11/17 calls).** News about the meeting adds noise and outside opinions.
-4. **The archive gave exact quotes but no better calls (v4).** Precedent helps wording, not judgment.
+4. **The archive gave exact quotes but no better calls (v4).** Overall call 13/17 vs 14/17 for v2 on development and 5/9 each on unseen meetings; direction was higher on development (82% vs 77%) but lower on unseen meetings (85% vs 89%). Precedent helps wording, not judgment.
 5. **The self-check gave the biggest gain on the development set (v5-lite: 94% direction, 17/17 calls).** Explicit rules for vote tallies, uncertainty wording and mixed signals fixed the most common errors. Example: Oct 28, 2026 (hold after a hike, two hawkish dissents). v2 called it dovish; v5-lite called it mixed and flagged it.
 6. **On unseen meetings the overall call drops to 5-6 of 9 for every version, including v0 (5/9), which never sees the text.** The 17/17 did not generalize. Misses: two rate cuts with hawkish wording (Nov and Dec 2024, labeled mixed) and one near no-change meeting (Mar 2024). The flag caught only 1 of 3 mixed unseen meetings.
 7. **Decision: deploy v5-lite as a change list, with the analyst making the headline call.** It is as accurate as v5 at about 70% of the cost, finds every change, and quotes exactly; the overall call is not reliable enough to act on alone.
@@ -89,3 +89,4 @@ v0 originally returned plain text, which the scorer could not read; re-run with 
 - 23 labeled statements, one run each: small sample, no repeat runs for variance.
 - One reviewer for the labels.
 - No market pricing (what was expected), so "hawkish vs expectations" is out of scope.
+- v4/v5 were re-run after fixing a rate-path bug that sent wrong and post-release outcomes to the archive rungs; v0-v3 and v5-lite don't use the archive.
