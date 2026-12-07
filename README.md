@@ -27,11 +27,11 @@ Both examples work without a key. For live generation, copy `.env.example` to `.
 
 ## Evaluation
 
-On nine held-out statements, v5-lite found **28/28** labeled changes and passed **89/89** quote checks. It matched **6/9** headlines and flagged **1/3** mixed meetings. Only statements were evaluated. Reproduce the [scorecard](results/holdout/summary.md) offline with the saved responses.
+On nine held-out statements, v5-lite found **28/28** labeled changes and passed **89/89** quote checks. It matched **6/9** headlines and flagged **1/3** mixed meetings. Only statements were evaluated. Reproduce the [scorecard](results/holdout/summary.md) offline from the saved responses, into a copy so the frozen results stay untouched.
 
 ```bash
-python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx \
-  --out results/holdout
+cp -r results/holdout scratch/holdout_check
+python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx --out scratch/holdout_check
 ```
 
 [Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes per version](docs/rungs/)

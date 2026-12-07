@@ -34,6 +34,7 @@ import csv
 import json
 import os
 import re
+import shutil
 import statistics
 import sys
 import time
@@ -201,6 +202,7 @@ def main():
         os.environ["PARLEY_API_KEY"] = ""
         if not a.out:
             OUT = os.path.join(HERE, "scratch", "dry-run")
+            shutil.rmtree(OUT, ignore_errors=True)   # the default dry-run folder starts clean, so its summary counts only this run
     docs = load_corpus()
     stmts = sorted([d for d in docs if d.doc_type == "statement"], key=lambda d: d.date)
     by_date = {d.date: d for d in stmts}

@@ -334,11 +334,11 @@ def run_v2(new: Doc, prior: Doc, recent=None, **llm_kwargs) -> RunResult:
 # To add a rung: write run_vN(new, prior, **kw) and add one line here.
 # ---------------------------------------------------------------------------
 RUNGS = [
-    dict(id="v0", name="Model alone", needs_text=False),
-    dict(id="v1", name="Both texts", needs_text=True),
-    dict(id="v2", name="Code diff", needs_text=True),
-    dict(id="v3", name="Web search", needs_text=True),
-    dict(id="v4", name="RAG", needs_text=True),
+    dict(id="v0", name="Model only", needs_text=False),
+    dict(id="v1", name="+ Documents", needs_text=True),
+    dict(id="v2", name="+ Code diff", needs_text=True),
+    dict(id="v3", name="+ Web search", needs_text=True),
+    dict(id="v4", name="+ RAG", needs_text=True),
 ]
 
 

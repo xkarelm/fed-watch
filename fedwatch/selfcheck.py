@@ -105,9 +105,9 @@ def run_rung(rung, new, prior, **kw):
 
 P.run_rung = run_rung
 if not any(x["id"] == "v5" for x in P.RUNGS):
-    P.RUNGS.append(dict(id="v5", name="Self-check", needs_text=True))
+    P.RUNGS.append(dict(id="v5", name="+ Self-check", needs_text=True))
 if not any(x["id"] == "v5lite" for x in P.RUNGS):
-    P.RUNGS.append(dict(id="v5lite", name="Self-check (lite)", needs_text=True))
+    P.RUNGS.append(dict(id="v5lite", name="v2 + Self-check", needs_text=True))
 
 # Rung ids before the Dec 6, 2026 renumbering, for reading old saved runs.
 OLD_IDS = {"v6": "v5", "v6lite": "v5lite"}

@@ -1,6 +1,6 @@
 # Fed-Watch: ablation log
 
-Final version, Dec 3, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in [`docs/rungs/`](docs/rungs/) (`V0.md` to `V4.md`, and `V5.md` for v5 and v5-lite).
+Final version, Dec 6, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in [`docs/rungs/`](docs/rungs/) (`V0.md` to `V4.md`, and `V5.md` for v5 and v5-lite).
 
 ## The ladder
 
@@ -68,18 +68,18 @@ v0 originally returned plain text, which the scorer could not read; re-run with 
 
 ## What we learned
 
-1. **The model alone is useless here (v0: 0/48).** It cannot know what a new statement says; it must be given the text.
+1. **The model alone cannot find changes (v0: 0/48).** It never sees the text; its overall call is a guess from the date, yet it gets 6/17, and 5/9 on unseen meetings (the same as v2 and v5), likely because the model has seen the 2024 meetings in training.
 2. **The code diff makes the agent complete (v2: 48/48, from 45/48), and cheaper and faster.** Finding changes is exact work, so code does it.
 3. **Web search made it worse (v3: 69% direction, 11/17 calls).** News about the meeting adds noise and outside opinions.
 4. **The archive gave exact quotes but no better calls (v4).** Precedent helps wording, not judgment.
 5. **The self-check gave the biggest gain on the development set (v5-lite: 94% direction, 17/17 calls).** Explicit rules for vote tallies, uncertainty wording and mixed signals fixed the most common errors. Example: Oct 28, 2026 (hold after a hike, two hawkish dissents). v2 called it dovish; v5-lite called it mixed and flagged it.
-6. **On unseen meetings the overall call drops to 5-6 of 9 for every version.** The 17/17 did not generalize. Misses: two rate cuts with hawkish wording (Nov and Dec 2024, labeled mixed) and one near no-change meeting (Mar 2024). The flag caught only 1 of 3 mixed unseen meetings.
+6. **On unseen meetings the overall call drops to 5-6 of 9 for every version, including v0 (5/9), which never sees the text.** The 17/17 did not generalize. Misses: two rate cuts with hawkish wording (Nov and Dec 2024, labeled mixed) and one near no-change meeting (Mar 2024). The flag caught only 1 of 3 mixed unseen meetings.
 7. **Decision: deploy v5-lite as a change list, with the analyst making the headline call.** It is as accurate as v5 at about 70% of the cost, finds every change, and quotes exactly; the overall call is not reliable enough to act on alone.
 
 ## Changes made during evaluation (all re-scored for free with `eval.py --rescore`)
 
 - Scoring fixes after reading real runs: merged minor change ids no longer count as misses; when the note cites change ids, those are trusted over text matching; direction is pooled over shifts (the median overstated v1); housekeeping grouped with a real shift is not noise.
-- Escalation rule tightened: in development the model's own "review needed" comments fired on 7 of 12 clear meetings (often "market pricing is not in the documents"), which made the flag useless. The flag now fires only on what code can verify (cut-off note, inexact quote, missed change, mixed lean). The model's comments are still shown in the note.
+- Escalation rule tightened: in development the model's own "review needed" comments fired on 5 of 12 clear meetings for v5 (`results/dev/runs.jsonl`) (often "market pricing is not in the documents"), which made the flag useless. The flag now fires only on what code can verify (cut-off note, inexact quote, missed change, mixed lean). The model's comments are still shown in the note.
 - Prompt: one sentence added so that direction and lean are judged relative to the previous statement, and the summary states the absolute stance.
 - v0 re-run (Dec 6, 2026; a paid re-run of 26 notes, $0.15, not a rescore): v0 now returns the same JSON note as the other rungs (a best guess from date and type, confidence Low, no changes, no quotes; output limit 4,000 tokens). The old development row, kept for the record (plain text, output limit 800 tokens, unreadable by the scorer, so the overall call could not be scored): | v0 | 0/48 | n/a | 0/17 | 0 | n/a | 0.008 | 8.0 |. Its runs are still in `results/dev/`.
 

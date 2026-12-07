@@ -222,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(500, {"error": "PDF export needs reportlab: run  pip install reportlab  and restart."})
                 new, recent, _ = context(new_id)
                 diff = compute_diff(new.text, recent[0].text) if recent else None
-                name = dict(LADDER).get(rung, rung).replace("+ ", "")
+                name = dict(LADDER).get(rung, rung).removeprefix("+ ")
                 pdf = report.build_pdf(new, dict(res, _released=rag.available(new)), name, STATE["settings"]["model"],
                                        recent=[rag.available(r) for r in recent], rate_path=rag.rate_path(STATE["docs"]),
                                        diff=diff, prior=recent[0] if recent else None)
