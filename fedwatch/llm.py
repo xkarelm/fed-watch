@@ -14,7 +14,8 @@ import requests
 
 def _load_dotenv(path: str = ".env") -> None:
     """Tiny .env loader (no extra dependency). Real environment variables win."""
-    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), path)
+    # .env lives at the project root, one level above this package
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path)
     if not os.path.exists(p):
         return
     for line in open(p, encoding="utf-8"):

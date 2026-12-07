@@ -5,13 +5,13 @@ Usage (from the project folder):
     python3 eval.py --rungs v2 --pairs 14 --out scratch/v2_pair14     # one live run, to measure real cost per run
     python3 eval.py --out scratch/new_run        # all rungs (v0-v4) on all 14 pairs + 3 control pairs
     python3 eval.py --rungs v2,v4 --pairs 12-14 --repeats 3 --out scratch/repeats   # consistency check
-    python3 eval.py --rescore --out results      # re-score saved runs in place (free)
+    python3 eval.py --rescore --out results/dev  # re-score the frozen dev runs in place (free)
 
---out is required except with --dry-run: results/ and results_holdout/ hold the frozen evaluation, and runs
+--out is required except with --dry-run: results/dev and results/holdout hold the frozen evaluation, and runs
 are appended to the output folder, so nothing is written there unless you name the folder yourself.
 
 Inputs
-    data/FedWatch_test_set_labels_DRAFT.xlsx     answer key; a row counts only if column K (reviewer initials) is filled
+    data/labels/FedWatch_test_set_labels_DRAFT.xlsx   answer key; a row counts only if column K (reviewer initials) is filled
     data/corpus/                                 the Fed documents (Karel's corpus)
 Outputs (the --out folder; scratch/dry-run/ for --dry-run)
     runs.jsonl        one line per run: the agent's full note, tokens, time, errors
@@ -41,14 +41,15 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import llm  # noqa: E402,F401  (loads .env)
-import v6  # noqa: E402,F401  (registers v6 = v4 + self-check, and v6lite = v2 + self-check)
-from diff import canon, compute_diff  # noqa: E402
-from pipeline import Doc, parse_note, run_rung  # noqa: E402
+from fedwatch import llm  # noqa: E402,F401  (loads .env)
+from fedwatch import v6  # noqa: E402,F401  (registers v6 = v4 + self-check, v6lite = v2 + self-check; patches run_rung: before pipeline)
+from fedwatch.diff import canon, compute_diff  # noqa: E402
+from fedwatch.pipeline import Doc, parse_note, run_rung  # noqa: E402
 
-LABELS = os.path.join(HERE, "data", "FedWatch_test_set_labels_DRAFT.xlsx")
+LABELS_DIR = os.path.join(HERE, "data", "labels")
+LABELS = os.path.join(LABELS_DIR, "FedWatch_test_set_labels_DRAFT.xlsx")
 CORPUS = os.path.join(HERE, "data", "corpus")
-OUT = os.path.join(HERE, "results")
+OUT = None   # set from --out (required, except --dry-run)
 EXCLUDE = {"2025-08-22"}            # framework-review press release mislabeled as a statement in corpus.csv
 PRICE_IN, PRICE_OUT = 2.00, 10.00   # $ per million tokens: assumption from the course slides (Sonnet); check Parley
 VERDICT = {"hawkish": "Hawkish", "dovish": "Dovish", "neutral": "Neutral", "neutral / mixed": "Neutral",
@@ -177,9 +178,9 @@ def main():
     ap.add_argument("--max-cost", type=float, default=8.0, help="stop before estimated spend exceeds this ($)")
     ap.add_argument("--dry-run", action="store_true", help="check the wiring offline with a mock model and no web search")
     ap.add_argument("--labels", default=None,
-                    help="answer-key file inside data/ (default: FedWatch_test_set_labels_DRAFT.xlsx); "
+                    help="answer-key file inside data/labels/ (default: FedWatch_test_set_labels_DRAFT.xlsx); "
                          "e.g. FedWatch_holdout_labels_DRAFT.xlsx for the held-out test")
-    ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/ and results_holdout/ hold the frozen evaluation")
+    ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/dev and results/holdout hold the frozen evaluation")
     ap.add_argument("--rescore", action="store_true",
                     help="free: re-score the saved runs in <--out>/runs.jsonl with the current labels and rules")
     ap.add_argument("--explain", action="store_true", help="with --rescore: show the decision for every change")
@@ -187,10 +188,10 @@ def main():
     a = ap.parse_args()
     global LABELS, OUT
     if not a.out and not a.dry_run:
-        sys.exit("Refusing to write without --out: results/ and results_holdout/ hold the frozen evaluation.\n"
-                 "Name the output folder, e.g.  --out scratch/my_run   (or --out results to re-score the frozen runs on purpose).")
+        sys.exit("Refusing to write without --out: results/dev and results/holdout hold the frozen evaluation.\n"
+                 "Name the output folder, e.g.  --out scratch/my_run   (or --out results/dev to re-score the frozen runs on purpose).")
     if a.labels:
-        LABELS = a.labels if os.path.isabs(a.labels) else os.path.join(HERE, "data", a.labels)
+        LABELS = a.labels if os.path.isabs(a.labels) else os.path.join(LABELS_DIR, a.labels)
     if a.out:
         OUT = os.path.join(HERE, a.out)
 

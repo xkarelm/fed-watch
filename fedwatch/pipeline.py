@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 import json
 import re
 
-from diff import compute_diff, coverage, format_for_prompt, verify_phrases, verify_quotes
-from llm import LLMResult, call_llm
+from .diff import compute_diff, coverage, format_for_prompt, verify_phrases, verify_quotes
+from .llm import LLMResult, call_llm
 
 V0_SYSTEM = (
     "You are a macro strategist's assistant. When given a central-bank document, "
@@ -241,7 +241,7 @@ List material changes first, most important first, at most 6 material entries; p
 def wording_history(d: dict, recent) -> dict:
     """For each code-found change: is the new wording new, or back from an earlier release; how long had the
     old wording been in place? Computed by exact (normalized) text match over the recent releases."""
-    from diff import canon as _canon
+    from .diff import canon as _canon
     hist = {}
     texts = [(_canon(x.text), x) for x in (recent or [])]       # recent[0] is the prior
     for c in d["changes"]:
@@ -334,7 +334,7 @@ RUNGS = [
 
 def recent_docs(corpus, new: Doc, k: int = 3):
     """The k most recent documents of the same type that were public before `new` (newest first)."""
-    import rag
+    from . import rag
     cut = rag.available(new)
     same = [d for d in corpus if d is not new and d.doc_type == new.doc_type and rag.available(d) < cut]
     return sorted(same, key=rag.available, reverse=True)[:k]
@@ -424,7 +424,7 @@ def _plan_queries(new: Doc, d: dict, **llm_kwargs):
 
 def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recent=None, **llm_kwargs) -> RunResult:
     import time as _time
-    import websearch
+    from . import websearch
     d = compute_diff(new.text, prior.text)
     if not d["changes"]:
         r = run_v2(new, prior, recent=recent, **llm_kwargs)
@@ -546,7 +546,7 @@ def _doc_index(corpus, d: Doc):
 
 def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, **llm_kwargs) -> RunResult:
     import time as _time
-    import rag
+    from . import rag
     corpus = corpus or []
     d = compute_diff(new.text, prior.text)
     if not d["changes"]:
@@ -624,7 +624,7 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, **llm_kwargs) -> RunR
 
 def chat_v4(question: str, new: Doc, corpus, history=None, **llm_kwargs) -> LLMResult:
     """Archive recall: search everything public up to the selected document, answer with citations."""
-    import rag
+    from . import rag
     idx = rag.get_index(corpus)
     hits = idx.search(question, cutoff=rag.available(new), k=6, inclusive=True)
     convo = "".join(f"{w.upper()}: {m}\n" for w, m in (history or [])[-6:])

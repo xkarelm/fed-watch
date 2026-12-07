@@ -11,7 +11,7 @@ Final version, Dec 3, 2026. We built the agent one capability at a time and scor
 | v2 | + code diff: changed sentences with ids, quote check, coverage check | built, evaluated |
 | v3 | + web search (Tavily; "as of release" date filter so it cannot see later news) | built, evaluated |
 | v4 | + RAG over the Fed archive (BM25, documents dated before the release only); builds on v2 | built, evaluated |
-| v6 | v4 + self-check rules in the prompt + escalation check in code (`v6.py`) | built, evaluated |
+| v6 | v4 + self-check rules in the prompt + escalation check in code (`fedwatch/v6.py`) | built, evaluated |
 | v6-lite | v2 + the same self-check and escalation (cheaper) | built, evaluated, **deployed** |
 | v4b, v5 | RAG + web together; knowledge graph | not built (cut: v3 and v4 did not improve calls) |
 

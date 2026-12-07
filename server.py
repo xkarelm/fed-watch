@@ -15,11 +15,11 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-import llm  # noqa: F401  (loads .env on import)
-from diff import compute_diff, document_redline
-import rag
-import v6  # noqa: F401  (registers v6 and v6-lite; must come before the pipeline import)
-from pipeline import RUNGS, Doc, chat_rung, recent_docs, run_rung
+from fedwatch import llm  # noqa: F401  (loads .env on import)
+from fedwatch import rag
+from fedwatch import v6  # noqa: F401  (registers v6 and v6-lite and patches run_rung: must come before the pipeline import)
+from fedwatch.diff import compute_diff, document_redline
+from fedwatch.pipeline import RUNGS, Doc, chat_rung, recent_docs, run_rung
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -61,7 +61,7 @@ LOCK = threading.Lock()
 
 
 # ------------------------------------------------------------------ data
-DEMO_RUNS_FILE = os.path.join(HERE, "data", "runs.json")
+DEMO_RUNS_FILE = os.path.join(HERE, "data", "demo_runs.json")
 RUNS_FILE = os.path.join(HERE, "scratch", "runs.json")
 
 
@@ -113,7 +113,7 @@ def load_docs():
     if not docs:   # fall back to the synthetic pair so the app always opens
         for fname, date in (("SYNTHETIC_newest_statement.txt", "2099-02-01"),
                             ("SYNTHETIC_prior_statement.txt", "2099-01-01")):
-            with open(os.path.join(HERE, "samples", fname), encoding="utf-8") as f:
+            with open(os.path.join(HERE, "data", "samples", fname), encoding="utf-8") as f:
                 docs.append(Doc(date, "statement", "", f.read()))
         STATE["source"] = "synthetic test pair (no corpus found: run data/download_fed.py)"
     docs.sort(key=lambda d: (d.date, d.doc_type), reverse=True)
@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not res:
                     return self._send(404, {"error": f"Run {rung} on this release first."})
                 try:
-                    import report
+                    from fedwatch import report
                 except ImportError:
                     return self._send(500, {"error": "PDF export needs reportlab: run  pip install reportlab  and restart."})
                 new, recent, _ = context(new_id)

@@ -4,9 +4,9 @@ Fed-Watch helps a rates strategist brief the desk after a Federal Open Market Co
 
 ## How v6-lite works
 
-1. The app selects the preceding release of the same type from the [Fed corpus](data/corpus/corpus.csv). [diff.py](diff.py) numbers each changed sentence.
-2. [pipeline.py](pipeline.py) sends the latest text, numbered changes, and recent wording history to Claude through MIT Parley. Claude tags each change as hawkish, dovish, or neutral relative to the prior release.
-3. [v6.py](v6.py) adds self-check instructions and flags mixed signals, missing changes, failed quote checks, or incomplete output. An analyst reviews the brief and owns the headline call.
+1. The app selects the preceding release of the same type from the [Fed corpus](data/corpus/corpus.csv). [fedwatch/diff.py](fedwatch/diff.py) numbers each changed sentence.
+2. [fedwatch/pipeline.py](fedwatch/pipeline.py) sends the latest text, numbered changes, and recent wording history to Claude through MIT Parley. Claude tags each change as hawkish, dovish, or neutral relative to the prior release.
+3. [fedwatch/v6.py](fedwatch/v6.py) adds self-check instructions and flags mixed signals, missing changes, failed quote checks, or incomplete output. An analyst reviews the brief and owns the headline call.
 
 ## Run locally
 
@@ -27,11 +27,11 @@ Both examples work without a key. For live generation, copy `.env.example` to `.
 
 ## Evaluation
 
-On nine held-out statements, v6-lite found **28/28** labeled changes and passed **89/89** quote checks. It matched **6/9** headlines and flagged **1/3** mixed meetings. Only statements were evaluated. Reproduce the [scorecard](results_holdout/summary.md) offline with the saved responses.
+On nine held-out statements, v6-lite found **28/28** labeled changes and passed **89/89** quote checks. It matched **6/9** headlines and flagged **1/3** mixed meetings. Only statements were evaluated. Reproduce the [scorecard](results/holdout/summary.md) offline with the saved responses.
 
 ```bash
 python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx \
-  --out results_holdout
+  --out results/holdout
 ```
 
 [Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes per version](docs/rungs/)

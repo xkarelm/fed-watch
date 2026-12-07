@@ -15,8 +15,8 @@ server.py imports this module, so v6 and v6-lite appear in the app.
 """
 import threading
 
-import pipeline as P
-from diff import compute_diff, coverage
+from . import pipeline as P
+from .diff import compute_diff, coverage
 
 SELF_CHECK = """SELF-CHECK (do this before writing the JSON; fix what fails instead of noting it)
 A. Vote counts: a change in the vote tally alone (for example "12 - 0" to "10 - 2") is NEUTRAL. Direction comes only from the sentence that states what the dissenters preferred. Routine changes in who votes are NEUTRAL and not material.
