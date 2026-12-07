@@ -34,4 +34,4 @@ python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx \
   --out results_holdout
 ```
 
-[Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](data/FedWatch_impact_model.xlsx)
+[Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes per version](docs/rungs/)

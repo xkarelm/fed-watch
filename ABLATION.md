@@ -1,6 +1,6 @@
 # Fed-Watch: ablation log
 
-Final version, Dec 3, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in `v0/V0.md` to `v4/V4.md`.
+Final version, Dec 3, 2026. We built the agent one capability at a time and scored every version on the same human answer key. A capability stays only if it improves the score. Rung notes from the build are in [`docs/rungs/`](docs/rungs/) (`V0.md` to `V4.md`, and `V6.md` for v6 and v6-lite).
 
 ## The ladder
 

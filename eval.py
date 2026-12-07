@@ -2,14 +2,18 @@
 
 Usage (from the project folder):
     python3 eval.py --dry-run                    # no API calls: checks that everything is wired up (free)
-    python3 eval.py --rungs v2 --pairs 14        # one live run, to measure real cost per run
-    python3 eval.py                              # all rungs (v0-v4) on all 14 pairs + 3 control pairs
-    python3 eval.py --rungs v2,v4 --pairs 12-14 --repeats 3   # consistency check on a few pairs
+    python3 eval.py --rungs v2 --pairs 14 --out scratch/v2_pair14     # one live run, to measure real cost per run
+    python3 eval.py --out scratch/new_run        # all rungs (v0-v4) on all 14 pairs + 3 control pairs
+    python3 eval.py --rungs v2,v4 --pairs 12-14 --repeats 3 --out scratch/repeats   # consistency check
+    python3 eval.py --rescore --out results      # re-score saved runs in place (free)
+
+--out is required except with --dry-run: results/ and results_holdout/ hold the frozen evaluation, and runs
+are appended to the output folder, so nothing is written there unless you name the folder yourself.
 
 Inputs
     data/FedWatch_test_set_labels_DRAFT.xlsx     answer key; a row counts only if column K (reviewer initials) is filled
     data/corpus/                                 the Fed documents (Karel's corpus)
-Outputs (results/ by default, scratch/dry-run/ for offline checks)
+Outputs (the --out folder; scratch/dry-run/ for --dry-run)
     runs.jsonl        one line per run: the agent's full note, tokens, time, errors
     scores.csv        one line per run: the scores below
     summary.md        one table per rung (median over pairs) to paste into ABLATION.md and the deck
@@ -175,13 +179,16 @@ def main():
     ap.add_argument("--labels", default=None,
                     help="answer-key file inside data/ (default: FedWatch_test_set_labels_DRAFT.xlsx); "
                          "e.g. FedWatch_holdout_labels_DRAFT.xlsx for the held-out test")
-    ap.add_argument("--out", default=None, help="output folder (default: results, or scratch/dry-run for --dry-run)")
+    ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/ and results_holdout/ hold the frozen evaluation")
     ap.add_argument("--rescore", action="store_true",
-                    help="free: re-score the saved runs in results/runs.jsonl with the current labels and rules")
+                    help="free: re-score the saved runs in <--out>/runs.jsonl with the current labels and rules")
     ap.add_argument("--explain", action="store_true", help="with --rescore: show the decision for every change")
     ap.add_argument("--include-unreviewed", action="store_true", help="also use rows without reviewer initials")
     a = ap.parse_args()
     global LABELS, OUT
+    if not a.out and not a.dry_run:
+        sys.exit("Refusing to write without --out: results/ and results_holdout/ hold the frozen evaluation.\n"
+                 "Name the output folder, e.g.  --out scratch/my_run   (or --out results to re-score the frozen runs on purpose).")
     if a.labels:
         LABELS = a.labels if os.path.isabs(a.labels) else os.path.join(HERE, "data", a.labels)
     if a.out:
@@ -276,7 +283,7 @@ def rescore(explain=False, include_unreviewed=False):
     """Recompute every score from the saved notes (no API calls), e.g. after a label or scoring-rule change."""
     path = os.path.join(OUT, "runs.jsonl")
     if not os.path.exists(path):
-        sys.exit("No saved runs yet (results/runs.jsonl).")
+        sys.exit(f"No saved runs yet ({os.path.relpath(path, HERE)}).")
     changes, verdicts = load_labels(include_unreviewed)
     docs = load_corpus()
     by_date = {d.date: d for d in docs if d.doc_type == "statement"}

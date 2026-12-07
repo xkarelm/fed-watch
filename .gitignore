@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 .DS_Store
 fedwatch.zip
+
+# course material (not ours to publish)
+data/Project.pdf

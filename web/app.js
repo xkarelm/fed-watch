@@ -13,7 +13,7 @@ const S = {
   chats: {},           // doc id -> [{role, text}]
   diffs: {}, texts: {},
   live: false, model: "", hasKey: false, baseUrl: "", search: "duckduckgo",
-  webMode: "live",     // v3: "live" or "asof" (only pages dated before the release)
+  webMode: "asof",     // v3: "live" or "asof" (only pages dated before the release); set per release by defaultWebMode()
 };
 
 const TYPE_LABEL = { statement: "Statements", minutes: "Minutes", presser: "Press conf.", speech: "Speeches" };
@@ -51,10 +51,19 @@ function canRun(rung) {
   return S.priorId !== null && doc(S.newId).words > 0 && doc(S.priorId).words > 0;
 }
 const isLatest = () => S.newId === S.latest;
+// v3 web mode: "Live web" only on the newest release of its type (statement, minutes, press conference, ...);
+// every older release is a back-test, so it defaults to "As of release" (no pages dated after it: no look-ahead).
+function isLatestOfType(id) {
+  const d = doc(id);
+  if (!d) return false;
+  return !S.docs.some((x) => x.type === d.type && x.id !== id && (x.released || x.date) > (d.released || d.date));
+}
+const defaultWebMode = (id) => (isLatestOfType(id) ? "live" : "asof");
 
 /* ------------------------------------------------------------------ actions */
 async function selectDoc(id) {
   S.newId = id;
+  S.webMode = defaultWebMode(id);
   await loadRuns(); renderAll();
   document.querySelector(".main").scrollTop = 0;
   autoRun();
@@ -549,6 +558,7 @@ document.addEventListener("keydown", (e) => {
     const built = S.rungs.filter((r) => r.built);
     S.rung = built.length ? built[built.length - 1].id : "v0";
     S.latest = st.latest; S.newId = st.latest;
+    if (S.newId !== null) S.webMode = defaultWebMode(S.newId);
     if (S.newId !== null) await loadRuns();
   } catch (e) { toast("Could not reach the server: " + e.message); }
   renderAll();

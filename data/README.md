@@ -15,5 +15,5 @@ python download_fed.py --speeches                # optional: latest ~15 Board sp
 - It finds documents by reading the Fed's own meeting-calendar pages (2021 onward) and yearly historical pages (2020 and earlier), so URLs are not guessed.
 - Check the "short extractions" warning at the end and open one statement and one minutes file to confirm the text is clean.
 - Statements and minutes have meeting-end dates; minutes are published about three weeks later, so for the date filter in RAG (v4) use release date, not meeting date, for minutes.
-- The manifest classifies the August 22, 2025 framework review as a statement. The evaluator excludes it. In the browser it can appear as the previous release for the September 2025 statement.
+- The manifest classifies the August 22, 2025 framework review as a statement. The evaluator excludes it, and the app never uses it as the previous statement (the September 2025 statement is read against July 2025).
 - Meeting transcripts (5-year lag) and historical speeches are not included.

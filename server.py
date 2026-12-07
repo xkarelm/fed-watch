@@ -125,11 +125,16 @@ def doc_meta(i, d):
                 released=rag.available(d))
 
 
+# Filed as a statement in corpus.csv but not a meeting statement (Aug 22, 2025 framework-review release).
+# Never used as a previous release; eval.py excludes it too (EXCLUDE).
+NOT_A_PRIOR = {("2025-08-22", "statement")}
+
+
 def context(new_id):
     """The newest document is read against the previous releases of the same type (most recent first)."""
     docs = STATE["docs"]
     new = docs[new_id]
-    recent = recent_docs(docs, new, k=3)
+    recent = recent_docs([d for d in docs if (d.date, d.doc_type) not in NOT_A_PRIOR], new, k=3)
     ids = [next(i for i, d in enumerate(docs) if d is r) for r in recent]
     return new, recent, ids
 
