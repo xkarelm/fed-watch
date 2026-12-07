@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fedwatch import llm  # noqa: F401  (loads .env on import)
 from fedwatch import rag
-from fedwatch import v6  # noqa: F401  (registers v6 and v6-lite and patches run_rung: must come before the pipeline import)
+from fedwatch import selfcheck  # noqa: F401  (registers v5 and v5-lite and patches run_rung: must come before the pipeline import)
 from fedwatch.diff import compute_diff, document_redline
 from fedwatch.pipeline import RUNGS, Doc, chat_rung, recent_docs, run_rung
 
@@ -27,7 +27,7 @@ CORPUS_CSV = os.environ.get("FEDWATCH_CORPUS", os.path.join(HERE, "data", "corpu
 
 # Rungs shown in the switcher. Built ones come from pipeline.RUNGS; the rest are greyed out.
 LADDER = [("v0", "Model only"), ("v1", "+ Documents"), ("v2", "+ Code diff"), ("v3", "+ Web search"),
-          ("v4", "+ RAG"), ("v5", "+ Graph"), ("v6", "+ Self-check"), ("v6lite", "v2 + Self-check")]
+          ("v4", "+ RAG"), ("v5", "+ Self-check"), ("v5lite", "v2 + Self-check")]
 ABOUT = {
     "v0": "The model gets only the document's date and type, never its text. This is the baseline every "
           "later rung has to beat.",
@@ -42,11 +42,11 @@ ABOUT = {
     "v4": "Adds memory: retrieval over the whole Fed archive. For each change, code searches passages that were "
           "public before the release, attaches what the Committee did at the next meetings, and the model links "
           "precedents to changes. Code checks every precedent quote. Builds on v2; web search is the separate v3.",
-    "v6": "v4 plus a self-check: the model checks its tags against explicit rules before writing, and code flags "
+    "v5": "v4 plus a self-check: the model checks its tags against explicit rules before writing, and code flags "
           "the note for analyst review when signals are mixed, a quote is not exact, a change was missed or the "
           "note was cut off.",
-    "v6lite": "Deployed version. v2 plus the same self-check and escalation as v6, without the archive: as accurate "
-              "as v6 in our evaluation, at about 70% of the cost.",
+    "v5lite": "Deployed version. v2 plus the same self-check and escalation as v5, without the archive: as accurate "
+              "as v5 in our evaluation, at about 70% of the cost.",
 }
 
 STATE = {
@@ -96,7 +96,8 @@ def load_runs():
         for row in rows:
             n = index.get(row["new"])
             if n is not None and row["prior"] is None:
-                STATE["runs"][(row["rung"], n, None)] = row["result"]
+                rung = selfcheck.OLD_IDS.get(row["rung"], row["rung"])   # old saved runs: v6 -> v5, v6lite -> v5lite
+                STATE["runs"][(rung, n, None)] = dict(row["result"], rung=rung)
 
 
 def load_docs():

@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from fedwatch import llm  # noqa: E402,F401  (loads .env)
-from fedwatch import v6  # noqa: E402,F401  (registers v6 = v4 + self-check, v6lite = v2 + self-check; patches run_rung: before pipeline)
+from fedwatch import selfcheck  # noqa: E402  (registers v5 = v4 + self-check, v5lite = v2 + self-check; patches run_rung: before pipeline)
 from fedwatch.diff import canon, compute_diff  # noqa: E402
 from fedwatch.pipeline import Doc, parse_note, run_rung  # noqa: E402
 
@@ -106,7 +106,7 @@ def control_pairs(docs):
 # ------------------------------------------------------------------ scoring
 def _mentions(entry: dict, row: dict, rung: str) -> bool:
     ids = re.findall(r"C\d+", str(entry.get("id") or ""))
-    if rung in ("v2", "v3", "v4", "v6", "v6lite") and ids:
+    if rung in ("v2", "v3", "v4", "v5", "v5lite") and ids:
         return row["id"] in ids          # the agent cited code ids: trust them, no text guessing
     for q in (entry.get("newest"), entry.get("prior")):
         qc = canon(q or "")
@@ -171,7 +171,7 @@ def parse_pairs(s, available):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--rungs", default="v0,v1,v2,v3,v4", help="any of v0,v1,v2,v3,v4,v6,v6lite")
+    ap.add_argument("--rungs", default="v0,v1,v2,v3,v4", help="any of v0,v1,v2,v3,v4,v5,v5lite (old ids v6, v6lite are accepted)")
     ap.add_argument("--pairs", default="", help="e.g. 1-14 or 3,7,12 (default: all labeled pairs)")
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--no-controls", action="store_true", help="skip the 3 artificial no-change pairs")
@@ -208,7 +208,7 @@ def main():
     if not changes:
         sys.exit("No reviewed rows yet: put your initials in column K of the Changes tab (or use --include-unreviewed).")
     pairs = parse_pairs(a.pairs, changes)
-    rungs = [r.strip() for r in a.rungs.split(",") if r.strip()]
+    rungs = [selfcheck.OLD_IDS.get(r.strip(), r.strip()) for r in a.rungs.split(",") if r.strip()]
 
     tasks = []   # (pair_id, prior, new, rows, verdict)
     for p in pairs:
@@ -314,11 +314,12 @@ def rescore(explain=False, include_unreviewed=False):
                 print(f"{rec['rung']} pair {p} (run {rec['time']}): verdict agent {(rec.get('note') or {}).get('lean')}"
                       f" vs label {verdict}")
             q = dict(ok=rec.get("quotes_ok"), total=rec.get("quotes_total"))
-            if rec["rung"] in ("v6", "v6lite") and rec.get("note"):   # re-apply the current escalation rule
+            rec["rung"] = selfcheck.OLD_IDS.get(rec["rung"], rec["rung"])   # runs saved before the renumbering
+            if rec["rung"] in ("v5", "v5lite") and rec.get("note"):   # re-apply the current escalation rule
                 cov = next((d for n, d in rec.get("steps") or [] if n == "Check coverage"), "")
                 m = re.search(r"(\d+)/(\d+)", cov)
                 missing = int(m.group(2)) - int(m.group(1)) if m else 0
-                needed, why = v6.decide(rec["note"], q, rec.get("truncated") in (True, "True"), missing)
+                needed, why = selfcheck.decide(rec["note"], q, rec.get("truncated") in (True, "True"), missing)
                 rec["note"]["escalation"] = dict(needed=needed, reasons=why)
             s = score(rec.get("note"), rows, verdict, rec["rung"], q if rec.get("quotes_total") is not None else None,
                       explain=explain)

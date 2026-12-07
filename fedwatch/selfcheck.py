@@ -1,7 +1,9 @@
-"""v6: self-check + escalation, on top of an existing rung.
+"""v5: self-check + escalation, on top of an existing rung.
 
-    v6      = v4 (code diff + archive RAG) + self-check + escalation   (main, cumulative ladder)
-    v6lite  = v2 (code diff)               + self-check + escalation   (cheaper variant)
+    v5      = v4 (code diff + archive RAG) + self-check + escalation   (main, cumulative ladder)
+    v5lite  = v2 (code diff)               + self-check + escalation   (cheaper variant, deployed)
+
+(Called v6 / v6lite before Dec 6, 2026; the unbuilt knowledge-graph v5 was dropped and the ladder renumbered.)
 
 Two layers, following the course:
   1. SELF-CHECK in the instructions (Lecture 17: reasoning prompt + escalation policy). The model checks its own
@@ -10,8 +12,8 @@ Two layers, following the course:
      in the harness"). After the note is written, code flags it for analyst review when signals are mixed, a quote is
      not verbatim, a change was not addressed, or the note was cut off; and it caps confidence at Medium when flagged.
 
-pipeline.py is not modified. Importing this module registers v6 in pipeline.RUNGS and extends pipeline.run_rung.
-server.py imports this module, so v6 and v6-lite appear in the app.
+pipeline.py is not modified. Importing this module registers v5 and v5lite in pipeline.RUNGS and extends
+pipeline.run_rung, so server.py and eval.py import it before they import from pipeline.
 """
 import threading
 
@@ -58,7 +60,7 @@ def _escalate(note, extra, res):
     return decide(note, extra.get("quotes"), getattr(res.llm, "truncated", False), len(cov.get("missing") or []))
 
 
-def run_v6(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, **llm_kwargs):
+def run_v5(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, **llm_kwargs):
     name = "V4_SYSTEM" if base == "v4" else "V2_SYSTEM"
     with _LOCK:   # the base rung reads its instructions from pipeline at call time; patch them for this call only
         orig = getattr(P, name)
@@ -68,7 +70,7 @@ def run_v6(new, prior, base="v4", corpus=None, recent=None, web_mode=None, searc
                  else P.run_v2(new, prior, recent=recent, **llm_kwargs))
         finally:
             setattr(P, name, orig)
-    r.version = "v6" if base == "v4" else "v6lite"
+    r.version = "v5" if base == "v4" else "v5lite"
     note = (r.extra or {}).get("note")
     if not compute_diff(new.text, prior.text)["changes"]:   # nothing changed: answered by code, nothing to escalate
         needed, reasons = False, []
@@ -96,13 +98,16 @@ _orig_run_rung = P.run_rung
 
 
 def run_rung(rung, new, prior, **kw):
-    if rung in ("v6", "v6lite"):
-        return run_v6(new, prior, base="v4" if rung == "v6" else "v2", **kw)
+    if rung in ("v5", "v5lite"):
+        return run_v5(new, prior, base="v4" if rung == "v5" else "v2", **kw)
     return _orig_run_rung(rung, new, prior, **kw)
 
 
 P.run_rung = run_rung
-if not any(x["id"] == "v6" for x in P.RUNGS):
-    P.RUNGS.append(dict(id="v6", name="Self-check", needs_text=True))
-if not any(x["id"] == "v6lite" for x in P.RUNGS):
-    P.RUNGS.append(dict(id="v6lite", name="Self-check (lite)", needs_text=True))
+if not any(x["id"] == "v5" for x in P.RUNGS):
+    P.RUNGS.append(dict(id="v5", name="Self-check", needs_text=True))
+if not any(x["id"] == "v5lite" for x in P.RUNGS):
+    P.RUNGS.append(dict(id="v5lite", name="Self-check (lite)", needs_text=True))
+
+# Rung ids before the Dec 6, 2026 renumbering, for reading old saved runs.
+OLD_IDS = {"v6": "v5", "v6lite": "v5lite"}
