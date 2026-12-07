@@ -1,19 +1,21 @@
 :root {
-  --bg: #0b0d11;
-  --panel: #0f1217;
-  --raise: #151922;
-  --hover: #181d27;
-  --line: #1f2530;
-  --line-2: #2a313d;
-  --ink: #e7e9ee;
-  --ink-2: #b9bfc9;
-  --muted: #7d8592;
-  --faint: #545c69;
-  --accent: #8ab4ff;
+  --band: #0B1220;   /* header band, same as the PDF brief */
+  --bg: #0d1424;
+  --panel: #111827;
+  --raise: #1a2234;
+  --hover: #1e273a;
+  --line: #1f2937;
+  --line-2: #2c3748;
+  --ink: #F3F4F6;
+  --ink-2: #CBD5E1;
+  --muted: #94A3B8;
+  --faint: #64748B;
+  --accent: #60A5FA;
+  --amber: #F59E0B;
 
-  --hawk: #f2994a;  --hawk-bg: rgba(242,153,74,.12);
-  --dove: #58b6f5;  --dove-bg: rgba(88,182,245,.12);
-  --neut: #9aa3b0;  --neut-bg: rgba(154,163,176,.12);
+  --hawk: #EF4444;  --hawk-bg: rgba(220,38,38,.14);
+  --dove: #3B82F6;  --dove-bg: rgba(37,99,235,.14);
+  --neut: #9CA3AF;  --neut-bg: rgba(107,114,128,.16);
   --none: #4cc38a;  --none-bg: rgba(76,195,138,.12);
   --del: #f07a7a;   --del-bg: rgba(240,122,122,.14);
   --ins: #5fd39a;   --ins-bg: rgba(95,211,154,.14);
@@ -27,7 +29,7 @@
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 14px/1.55 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font: 14px/1.55 Inter, Helvetica, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased; overflow: hidden;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -37,11 +39,14 @@ a:hover { text-decoration: underline; }
 /* ---------------------------------------------------------------- top bar */
 .top {
   height: 56px; display: grid; grid-template-columns: auto 1fr auto; align-items: center;
-  border-bottom: 1px solid var(--line); background: var(--bg); padding-right: 16px;
+  border-bottom: 1px solid #000; background: var(--band); padding-right: 16px;
 }
+.draft-chip { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: #1a1204; background: var(--amber); border-radius: 4px; padding: 2px 7px; white-space: nowrap; }
 .brand { display: flex; align-items: center; gap: 10px; padding-left: 20px; }
 .mark { width: 18px; height: 18px; border-radius: 5px; background: conic-gradient(from 200deg, #8ab4ff, #b49cff, #8ab4ff); }
 .brand .name { font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+.brand .name { color: #fff; }
 .brand .sub { color: var(--muted); font-size: 13px; }
 
 .ladder { display: flex; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line);
@@ -112,7 +117,7 @@ h1 { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 0; line-
 .btn:hover:not(:disabled) { background: var(--raise); }
 a.btn { text-decoration: none; }
 a.btn.primary:hover { text-decoration: none; }
-.btn.primary { background: var(--ink); color: #0b0d11; border-color: var(--ink); }
+.btn.primary { background: var(--ink); color: var(--band); border-color: var(--ink); }
 .btn.primary:hover:not(:disabled) { background: #fff; }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn .k { font-family: var(--mono); font-size: 11.5px; opacity: .65; }
@@ -348,3 +353,11 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
 .routine { margin-top: 26px; border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; }
 .routine summary b { color: var(--ink-2); font-weight: 600; }
 @media (max-width: 760px) { .wd { grid-template-columns: 1fr; } }
+
+/* evidence: changed sentences only; the full chunk behind a toggle */
+details.full { margin-top: 8px; }
+details.full > summary { cursor: pointer; color: var(--muted); font-size: 12px; list-style: none; }
+details.full > summary::before { content: "\25B8  "; }
+details.full[open] > summary::before { content: "\25BE  "; }
+details.full > p { color: var(--ink-2); font-size: 13px; }
+.ctx .saved { color: var(--faint); font-size: 11.5px; margin-top: 2px; }

@@ -1,9 +1,15 @@
-"""Downloadable PDF brief (one release, one rung). Needs: pip install reportlab
+"""Downloadable brief (one release, one rung) as PDF or Markdown. PDF needs: pip install reportlab
 
-Page layout: header, verdict, check tiles, three charts (tone of the changes, how much changed,
-policy-rate path up to the release), arguments for and against, what changed (with the changed words
-highlighted), what it means, unchanged language, precedents / outside context, limits, method footer.
-Everything drawn here comes from the saved run and from code; nothing is generated at export time.
+Both formats follow the same structure, in the same order for every rung (a section a rung does not have is left out):
+  1. Header             document and date, the release it is compared with, rung, generated time, "Draft for analyst review"
+  2. Bottom line        overall call and a one-sentence reason; if flagged, "Mixed meeting - analyst to confirm"
+  3. What changed       # | Previous wording | New wording | Tag | Why; housekeeping grouped last
+  4. How this compares with the past
+                        wording history over the last 3 releases (v2+); precedents from the archive (v4, v5);
+                        outside context from the web (v3)
+  5. Checks             quotes, coverage, self-check and escalation
+  6. Footer             model, cost, seconds, page numbers
+Everything shown comes from the saved run and from code (diff, sentence matching); nothing is generated at export time.
 """
 import difflib
 import io
@@ -11,421 +17,855 @@ import re
 from datetime import date, datetime
 from xml.sax.saxutils import escape
 
-from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import inch
-from reportlab.platypus import (KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle)
+from .diff import canon, split_sentences
+from .evidence import view as _view
+from .rag import available as _avail
 
-INK = colors.HexColor("#14171c")
-INK2 = colors.HexColor("#3b4250")
-MUTED = colors.HexColor("#6b7280")
-FAINT = colors.HexColor("#9aa1ab")
-LINE = colors.HexColor("#e3e6ea")
-PANEL = colors.HexColor("#f6f7f9")
-TONE = {"HAWKISH": colors.HexColor("#d9731f"), "DOVISH": colors.HexColor("#2f80c0"),
-        "NEUTRAL": colors.HexColor("#8a94a3")}
-LEAN = {"hawkish": TONE["HAWKISH"], "dovish": TONE["DOVISH"], "neutral": TONE["NEUTRAL"],
-        "no material change": colors.HexColor("#2e9e6a")}
-DEL, INS = "#c0392b", "#1e8a57"
+PRICE_IN, PRICE_OUT = 2.00, 10.00   # $ per million tokens, same assumption as eval.py
 TYPE_TITLE = {"statement": "FOMC statement", "minutes": "FOMC minutes", "presser": "Press conference",
               "speech": "Speech"}
-
-W = letter[0] - 1.3 * inch        # usable width
-
-
-def _ascii(s) -> str:
-    """Helvetica covers Latin-1 only: map the few characters that fall outside it."""
-    s = str(s or "")
-    for a, b in (("→", "->"), ("↗", ""), ("≤", "<="), ("≥", ">="), ("−", "-"),
-                 ("‹", "<"), ("›", ">"), (" ", " "), (" ", " ")):
-        s = s.replace(a, b)
-    return s.encode("cp1252", "replace").decode("cp1252")
+RUNG_LABEL = {"v0": "v0: model only", "v1": "v1: + documents", "v2": "v2: + code diff", "v3": "v3: + web search",
+              "v4": "v4: + RAG (Fed archive)", "v5": "v5: v4 + self-check", "v5lite": "v5-lite: v2 + self-check"}
+TAGS = ("HAWKISH", "DOVISH", "NEUTRAL")
+DRAFT = "Draft for analyst review"
 
 
-def _p(text, style):
-    return Paragraph(_ascii(text), style)
-
-
-def _e(s):
-    return escape(_ascii(s))
-
-
-def _hex(c) -> str:
-    return "#" + c.hexval()[2:]
-
-
-def _long(d: str) -> str:
+# ------------------------------------------------------------------ small helpers
+def _long(d) -> str:
     try:
-        x = date.fromisoformat(d)
-        return f"{x:%B} {x.day}, {x.year}"
+        x = date.fromisoformat(str(d))
+        return f"{x:%b} {x.day}, {x.year}"
     except (ValueError, TypeError):
-        return str(d)
+        return str(d or "")
 
 
-# ------------------------------------------------------------------ styles
-def _styles():
-    base = dict(fontName="Helvetica", textColor=INK, leading=13, fontSize=9.5, alignment=TA_LEFT)
-    S = {
-        "eyebrow": ParagraphStyle("eyebrow", **{**base, "fontSize": 7.5, "textColor": MUTED, "fontName": "Helvetica-Bold", "leading": 10}),
-        "title": ParagraphStyle("title", **{**base, "fontSize": 20, "leading": 24, "fontName": "Helvetica-Bold"}),
-        "sub": ParagraphStyle("sub", **{**base, "fontSize": 9, "textColor": MUTED}),
-        "headline": ParagraphStyle("headline", **{**base, "fontSize": 12.5, "leading": 17}),
-        "h2": ParagraphStyle("h2", **{**base, "fontSize": 7.5, "fontName": "Helvetica-Bold", "textColor": MUTED, "leading": 10, "spaceBefore": 10, "spaceAfter": 5, "keepWithNext": 1}),
-        "body": ParagraphStyle("body", **base),
-        "small": ParagraphStyle("small", **{**base, "fontSize": 8.2, "leading": 11, "textColor": INK2}),
-        "muted": ParagraphStyle("muted", **{**base, "fontSize": 8, "leading": 10.5, "textColor": MUTED}),
-        "topic": ParagraphStyle("topic", **{**base, "fontName": "Helvetica-Bold", "fontSize": 9.5}),
-        "kpi_k": ParagraphStyle("kpi_k", **{**base, "fontSize": 7, "textColor": MUTED, "leading": 9}),
-        "kpi_v": ParagraphStyle("kpi_v", **{**base, "fontSize": 13, "fontName": "Helvetica-Bold", "leading": 16}),
-    }
-    return S
+def _ids(s) -> list:
+    return re.findall(r"C\d+", str(s or ""))
 
 
-# ------------------------------------------------------------------ charts
-def _tone_chart(changes, w=W / 3 - 8, h=96):
-    d = Drawing(w, h)
-    d.add(String(0, h - 10, "TONE OF THE CHANGES", fontName="Helvetica-Bold", fontSize=6.8, fillColor=MUTED))
-    counts = {k: 0 for k in ("HAWKISH", "DOVISH", "NEUTRAL")}
-    for c in changes:
-        t = str(c.get("tag", "NEUTRAL")).upper()
-        counts[t if t in counts else "NEUTRAL"] += 1
-    total = sum(counts.values())
-    if not total:
-        d.add(String(0, h / 2, "No changes listed", fontName="Helvetica", fontSize=8, fillColor=FAINT))
-        return d
-    x, bar_y, bar_h = 0, h - 40, 14
-    for k in ("HAWKISH", "NEUTRAL", "DOVISH"):
-        if counts[k]:
-            seg = w * counts[k] / total
-            d.add(Rect(x, bar_y, seg - 1.5, bar_h, fillColor=TONE[k], strokeColor=None))
-            x += seg
-    for i, k in enumerate(("HAWKISH", "NEUTRAL", "DOVISH")):
-        y = bar_y - 16 - i * 13
-        d.add(Rect(0, y, 7, 7, fillColor=TONE[k], strokeColor=None))
-        d.add(String(11, y + 0.5, k.capitalize(), fontName="Helvetica", fontSize=8, fillColor=INK2))
-        d.add(String(w - 4, y + 0.5, str(counts[k]), fontName="Helvetica-Bold", fontSize=8, fillColor=INK, textAnchor="end"))
-    return d
+def _first_sentence(s: str) -> str:
+    s = re.sub(r"\s+", " ", str(s or "")).strip()
+    m = re.match(r"(.+?[.!?])(\s|$)", s)
+    return m.group(1) if m else s
 
 
-def _change_chart(counts, unchanged, w=W / 3 - 8, h=96):
-    d = Drawing(w, h)
-    d.add(String(0, h - 10, "HOW MUCH CHANGED (SENTENCES, CODE)", fontName="Helvetica-Bold", fontSize=6.8, fillColor=MUTED))
-    rows = [("Edited", counts.get("changed", 0), TONE["HAWKISH"]), ("Added", counts.get("added", 0), colors.HexColor(INS)),
-            ("Removed", counts.get("removed", 0), colors.HexColor(DEL)), ("Unchanged", unchanged, LINE)]
-    top = max([r[1] for r in rows] + [1])
-    label_w, num_w = 52, 22
-    for i, (name, v, col) in enumerate(rows):
-        y = h - 32 - i * 16
-        d.add(String(0, y + 1.5, name, fontName="Helvetica", fontSize=8, fillColor=INK2))
-        bw = (w - label_w - num_w) * v / top
-        d.add(Rect(label_w, y, max(bw, 1), 9, fillColor=col, strokeColor=None))
-        d.add(String(w - 2, y + 1.5, str(v), fontName="Helvetica-Bold", fontSize=8, fillColor=INK, textAnchor="end"))
-    return d
+def _first_upper(s: str) -> str:
+    return s[:1].upper() + s[1:] if s else s
 
 
-def _rate_chart(path, release, w=W / 3 - 8, h=96):
-    """Step chart of the target-range upper bound at the last meetings up to the release."""
-    d = Drawing(w, h)
-    d.add(String(0, h - 10, "POLICY RATE PATH (UPPER BOUND, %)", fontName="Helvetica-Bold", fontSize=6.8, fillColor=MUTED))
-    pts = [(dt, v) for dt, v in path if dt <= release][-24:]
-    if len(pts) < 2:
-        d.add(String(0, h / 2, "Not enough statements in the corpus", fontName="Helvetica", fontSize=8, fillColor=FAINT))
-        return d
-    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
-    if hi - lo < 0.5:
-        lo, hi = lo - 0.25, hi + 0.25
-    x0, x1, y0, y1 = 22, w - 4, 14, h - 20
-    X = lambda i: x0 + (x1 - x0) * i / (len(pts) - 1)
-    Y = lambda v: y0 + (y1 - y0) * (v - lo) / (hi - lo)
-    for t in (lo, (lo + hi) / 2, hi):
-        d.add(Line(x0, Y(t), x1, Y(t), strokeColor=LINE, strokeWidth=0.5))
-        d.add(String(x0 - 3, Y(t) - 2.5, f"{t:.2f}".rstrip("0").rstrip("."), fontName="Helvetica", fontSize=6.5,
-                     fillColor=FAINT, textAnchor="end"))
-    step = []
-    for i, (_, v) in enumerate(pts):
-        if i:
-            step += [X(i), Y(pts[i - 1][1])]
-        step += [X(i), Y(v)]
-    d.add(PolyLine(step, strokeColor=INK, strokeWidth=1.4))
-    lx, ly = X(len(pts) - 1), Y(pts[-1][1])
-    d.add(Rect(lx - 2.5, ly - 2.5, 5, 5, fillColor=TONE["HAWKISH"], strokeColor=None))
-    d.add(String(x0, 2, pts[0][0][:7], fontName="Helvetica", fontSize=6.5, fillColor=FAINT))
-    d.add(String(x1, 2, pts[-1][0][:7], fontName="Helvetica", fontSize=6.5, fillColor=FAINT, textAnchor="end"))
-    return d
+def _clip(s: str, n: int = 420) -> str:
+    """Shorten long passages (minutes, press conferences) so a row stays readable; the full text stays in the app."""
+    s = s or ""
+    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0] + " \u2026"
 
 
-# ------------------------------------------------------------------ text pieces
-def _marked(a: str, b: str):
-    """Before/after with deleted words struck in red and inserted words in green."""
-    if not a or not b:
-        return _e(a or ""), _e(b or "")
+def _word_ops(a: str, b: str):
+    """[(kind, words)] with kind in equal / del / ins, or None when the sentences are too different to mark."""
     x, y = a.split(), b.split()
     sm = difflib.SequenceMatcher(None, x, y, autojunk=False)
     if sm.ratio() < 0.4:
-        return _e(a), _e(b)
-    A, B = [], []
+        return None
+    out = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
-            A.append(_e(" ".join(x[i1:i2])))
-            B.append(_e(" ".join(y[j1:j2])))
+            out.append(("equal", " ".join(x[i1:i2])))
             continue
         if i2 > i1:
-            A.append(f'<font color="{DEL}"><strike>{_e(" ".join(x[i1:i2]))}</strike></font>')
+            out.append(("del", " ".join(x[i1:i2])))
         if j2 > j1:
-            B.append(f'<font color="{INS}"><b>{_e(" ".join(y[j1:j2]))}</b></font>')
-    return " ".join(A), " ".join(B)
+            out.append(("ins", " ".join(y[j1:j2])))
+    return out
 
 
-DOT = " \u00b7 "   # kept outside f-strings: Python 3.9 does not allow a backslash inside an f-string expression
+def _cost(run) -> float:
+    return ((run.get("tokens_in") or 0) * PRICE_IN + (run.get("tokens_out") or 0) * PRICE_OUT) / 1e6
 
 
-def _clip(s: str, n: int = 600) -> str:
-    """Shorten a long passage for the PDF card (the full text stays in the app)."""
-    s = s or ""
-    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0] + " \u2026 [shortened]"
+# ------------------------------------------------------------------ the brief, format-neutral
+def _best_sentence(target: str, sentences: list):
+    """The sentence in `sentences` closest to `target` (word overlap), or None if nothing is close."""
+    t = canon(target).split()
+    best, score = None, 0.0
+    for s in sentences:
+        r = difflib.SequenceMatcher(None, t, canon(s).split(), autojunk=False).ratio()
+        if r > score:
+            best, score = s, r
+    return best if score >= 0.5 else None
 
 
-def _kpis(run, S):
-    q, cv, cx, hs = run.get("quotes"), run.get("cover"), run.get("ctx"), run.get("hist")
-    tiles = [("Quotes verified in code", f"{q['ok']}/{q['total']}" if q else "n/a"),
-             ("Changes covered", f"{cv['cited']}/{cv['total']}" if cv else "n/a")]
-    if run.get("web"):
-        tiles.append((f"Web quotes ({len(run['web']['sources'])} sources)", f"{cx['ok']}/{cx['total']}" if cx else "n/a"))
-    elif run.get("rag"):
-        tiles.append((f"History quotes ({len(run['rag']['passages'])} passages)", f"{hs['ok']}/{hs['total']}" if hs else "n/a"))
-    else:
-        tiles.append(("Outside context", "none"))
-    tok = (run.get("tokens_in") or 0) + (run.get("tokens_out") or 0)
-    tiles.append((f"Cost ({run.get('seconds', 0):.0f} seconds)", f"{tok / 1000:.0f}k tokens" if tok >= 1000 else f"{tok} tokens"))
-    cells = [[_p(k.upper(), S["kpi_k"]) for k, _ in tiles], [_p(v, S["kpi_v"]) for _, v in tiles]]
-    t = Table(cells, colWidths=[W / len(tiles)] * len(tiles))
-    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), PANEL), ("LINEAFTER", (0, 0), (-2, -1), 0.6, colors.white),
-                           ("LEFTPADDING", (0, 0), (-1, -1), 9), ("TOPPADDING", (0, 0), (-1, 0), 7),
-                           ("BOTTOMPADDING", (0, 1), (-1, 1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    return t
+def _wording_history(material, code, new, recent_docs, k=3):
+    """For each material change: the matching sentence in each of the last k releases (oldest first), then the new one."""
+    if not code or not recent_docs:
+        return []
+    docs = list(recent_docs)[:k][::-1]               # oldest first; recent_docs[0] is the prior release
+    sents = {id(d): split_sentences(d.text) for d in docs}
+    out = []
+    for c in material:
+        pid = next((i for i in _ids(c.get("id")) if i in code), None)
+        if not pid:
+            continue
+        old, nw = code[pid].get("old") or "", code[pid].get("new") or ""
+        versions = [(d.date, _best_sentence(old or nw, sents[id(d)])) for d in docs]
+        versions.append((new.date, nw or None))
+        out.append(dict(topic=c.get("topic") or pid, tag=str(c.get("tag") or "NEUTRAL").upper(), versions=versions))
+    return out
 
 
-# ------------------------------------------------------------------ build
-def _canon(s):
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9% ]+", " ", str(s or "").lower())).strip()
+CONTEXT_TYPES = ("statement", "minutes", "presser")
+EVAL_NOTE = "Not covered by the evaluation (statements only)."
 
 
-UNV = ' <font color="#b7791f" size="7">(unverified)</font>'
+def _context_docs(new, corpus):
+    """The latest release of EACH OTHER type that was public before this release
+    (statement -> minutes + press conference; minutes -> statement + press conference; press conference -> statement + minutes)."""
+    from .rag import available
+    rel = available(new)
+    # a press conference starts after the same day's statement (2:30 vs 2:00 p.m.), so that statement was already public
+    pool = [d for d in (corpus or []) if available(d) < rel
+            or (new.doc_type == "presser" and d.doc_type == "statement" and available(d) == rel)]
+    pick = lambda t: max((d for d in pool if d.doc_type == t), key=available, default=None)
+    return [d for d in (pick(t) for t in CONTEXT_TYPES if t != new.doc_type) if d is not None]
 
 
-def build_pdf(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), diff=None, prior=None) -> bytes:
-    S = _styles()
-    bad = {_canon(b) for b in ((run.get("quotes") or {}).get("bad") or [])}
-    flag = lambda raw: UNV if raw and _canon(raw) in bad else ""
-    buf = io.BytesIO()
-    released = run.get("_released") or new.date
-    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.65 * inch, rightMargin=0.65 * inch,
-                            topMargin=0.6 * inch, bottomMargin=0.65 * inch,
-                            title=f"Fed-Watch brief: {TYPE_TITLE.get(new.doc_type, new.doc_type)} {released}",
-                            author="Fed-Watch agent")
+def _other_releases(rows, diff, new, corpus):
+    """For each material change: the top 1-2 passages in the latest release of each other type (BM25, code only).
+    Returns (items, searched documents). Nothing here calls a model."""
+    from . import rag
+    docs = _context_docs(new, corpus)
+    material = [r for r in rows if not r["housekeeping"]]
+    if not docs or not material:
+        return [], docs
+    idx = rag.Index(docs)
+    by_id = {c["id"]: c for c in (diff or {}).get("changes", [])}
+    out = []
+    for r in material:
+        chs = [by_id[i] for i in r["ids"] if i in by_id]
+        if chs:
+            q, phrase = rag.query_for(chs[0])
+        else:
+            q, phrase = (r["pairs"][0].get("new") or r["pairs"][0].get("old") or ""), ""
+        qt = set(rag.tokens(q))
+        items = []
+        hits = idx.search(q, k=2, phrase=phrase)
+        hits = [h for h in hits if h["score"] >= 0.6 * hits[0]["score"]] if hits else []   # 2nd only if nearly as strong
+        for h in hits:
+            d = docs[h["doc"]]
+            # transcripts break lines mid-sentence: join the lines, then split on sentence ends; prefer full sentences
+            flat = re.sub(r"\s+", " ", h["text"]).strip()
+            sents = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z\u201c\"])", flat) if len(x.split()) >= 8] or [flat]
+            dc = rag.canon(d.text)
+            sents = [x for x in sents if rag.canon(x) in dc] or sents        # quote only text that is in the document
+            best = max(sents, key=lambda x: sum(idx.idf.get(w, 0) for w in set(rag.tokens(x)) & qt))
+            shared = sorted(set(rag.tokens(best)) & qt, key=lambda w: -idx.idf.get(w, 0))[:6]
+            if not shared:
+                continue
+            items.append(dict(type=TYPE_TITLE.get(d.doc_type, d.doc_type), date=d.date, released=rag.available(d),
+                              url=d.source_url, quote=_clip(best, 240),
+                              checked=rag.canon(best) in dc, shared=shared))
+        if items:
+            out.append(dict(n=r["n"], topic=r["topic"], tag=r["tag"], hits=items))
+    seen = {}                                   # a passage already quoted under an earlier change: point back to it
+    for it in out:
+        for h in it["hits"]:
+            k = (h["type"], h["date"], h["quote"])
+            if k in seen:
+                h["same_as"] = seen[k]
+            else:
+                seen[k] = it["n"]
+    return out, docs
+
+
+def _doc_label(t: str, d: str, released: str) -> str:
+    if released and released != d:
+        return f"{t} of the {_long(d)} meeting (released {_long(released)})"
+    return f"{t}, {_long(d)}"
+
+
+def _short(s: str, n: int = 25) -> str:
+    w = str(s or "").split()
+    return " ".join(w) if len(w) <= n else " ".join(w[:n]).rstrip(",;:.") + " \u2026"
+
+
+def _outcome_text(o: dict, path_dates: list, released: str, since: str) -> str:
+    """What the Committee did after a precedent, limited to meetings held before this release."""
+    if not o or not o.get("next"):
+        return "Not available."
+    if o.get("next_date") and o["next_date"] >= released:
+        return "Not yet known at the time of this release."
+    text = f"{o['next']} at the next meeting ({_long(o['next_date'])})"
+    later = [d for d in path_dates if d > since]
+    nth = later[o["over"] - 1] if o.get("over") and len(later) >= o["over"] else None
+    if nth and nth < released and o.get("total"):
+        text += f"; {o['total']} over the next {o['over']} meetings"
+    return text + "."
+
+
+def true_rate_path(corpus) -> list:
+    """The policy-rate path, from fedwatch/rag.py (the same function v4/v5 use for what they tell the model)."""
+    from . import rag
+    return rag.rate_path(corpus or [])
+
+
+def true_outcome(path, since: str, released: str, n: int = 3):
+    """rag.outcome_after (meetings held before the release only). None: no rate level known at `since`;
+    {}: no meeting between `since` and the release."""
+    from . import rag
+    if not any(d <= since for d, _ in path):
+        return None
+    return rag.outcome_after(path, since, released=released, n=n)
+
+
+def _saved_if_different(saved: dict, true) -> str:
+    """The saved run's outcome, word for word, when it differs from the recomputed one (else "")."""
+    keys = ("next_date", "next", "over", "total")     # (steps are not saved; the four keys decide)
+    if not saved or (true and all(saved.get(k) == true.get(k) for k in keys)):
+        return ""
+    return (f"{saved.get('next')} at the next meeting ({_long(saved['next_date'])}); {saved.get('total')} over the next "
+            f"{saved.get('over')} meetings" if saved.get("next_date") else "not available")
+
+
+def _true_outcome_text(o) -> str:
+    if o is None:
+        return "Not available."
+    if not o:
+        return "Not yet known at the time of this release."
+    text = " \u00b7 ".join(f"{_long(x['date'])}: {x['move']}" for x in o["steps"])
+    if o["over"] > 1:
+        text += f" (net {o['total']} over {o['over']} meetings)"
+    return text + "."
+
+
+def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), diff=None, prior=None, recent_docs=None,
+          corpus=None):
+    """Collect everything the brief shows, in order. Both renderers read this and nothing else."""
     note = run.get("note") or {}
-    story = []
-
-    # header
-    kind = TYPE_TITLE.get(new.doc_type, new.doc_type) + (f" \u00b7 {new.speaker}" if new.speaker else "")
-    story.append(_p(f"FED-WATCH BRIEF  |  {kind.upper()}", S["eyebrow"]))
-    story.append(Spacer(1, 3))
-    story.append(_p(_e(_long(released)), S["title"]))
-    sub = []
-    if released != new.date:
-        sub.append(f"Meeting of {_long(new.date)}")
-    if recent:
-        sub.append("Read against " + ", ".join(_long(r) for r in recent))
-    sub.append(f"Rung {run.get('rung')} ({rung_name}) \u00b7 {model or 'model'} \u00b7 generated {datetime.now():%b %d, %Y %H:%M}")
-    story.append(_p(_e("   |   ".join(sub)), S["sub"]))
-    story.append(Spacer(1, 12))
-
-    # verdict
-    if note:
-        lean = str(note.get("lean") or "Neutral")
-        col = LEAN.get(lean.lower(), TONE["NEUTRAL"])
-        pill = Table([[_p(f'<font color="white"><b>{_e(lean.upper())}</b></font>', S["body"])]], colWidths=[1.35 * inch])
-        pill.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), col), ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                                  ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                                  ("ROUNDEDCORNERS", [4, 4, 4, 4])]))
-        conf = _p(f'<font color="#6b7280">{_e(note.get("confidence") or "")} confidence</font>', S["small"])
-        head = Table([[pill, _p(_e(note.get("summary", "")), S["headline"])], [conf, ""]],
-                     colWidths=[1.5 * inch, W - 1.5 * inch])
-        head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                                  ("SPAN", (1, 0), (1, 1)), ("TOPPADDING", (0, 1), (0, 1), 4)]))
-        story.append(head)
-    else:
-        story.append(_p("No structured verdict at this rung (baseline output below).", S["muted"]))
-    story.append(Spacer(1, 12))
-    story.append(_kpis(run, S))
-    story.append(Spacer(1, 14))
-
-    # charts
-    changes = note.get("changes", []) if note else []
-    charts = Table([[_tone_chart([c for c in changes if c.get("material") is not False]),
-                     _change_chart((diff or {}).get("counts", {}), (diff or {}).get("unchanged", 0)),
-                     _rate_chart(list(rate_path), released)]], colWidths=[W / 3] * 3)
-    charts.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    story.append(charts)
-    story.append(Spacer(1, 6))
-
-    # helpers shared by the sections below
-    ROUTINE = re.compile(r"\b(date|dates|attend\w*|footnote\w*|routine|format\w*|boilerplate|typo|effective)\b", re.I)
-    is_mat = lambda c: c.get("material") if isinstance(c.get("material"), bool) else not ROUTINE.search(c.get("topic") or "")
-    ids_of = lambda s: re.findall(r"C\d+", str(s or ""))
-    topic_of = lambda i: next((c.get("topic") for c in changes if i in ids_of(c.get("id"))), None)
-    key = [c for c in changes if is_mat(c)]
-    routine = [c for c in changes if not is_mat(c)]
+    released = run.get("_released") or new.date
+    rung = run.get("rung") or ""
+    kind = TYPE_TITLE.get(new.doc_type, new.doc_type) + (f" \u00b7 {new.speaker}" if getattr(new, "speaker", "") else "")
+    prior_date = prior.date if prior is not None else (recent[0] if recent else None)
     code = run.get("code_changes") or {}
-    plabel = f"{TYPE_TITLE.get(new.doc_type, new.doc_type)} of {_long(prior.date)}" if prior is not None else "previous document"
-    nlabel = f"{TYPE_TITLE.get(new.doc_type, new.doc_type)} of {_long(new.date)}"
+    changes = note.get("changes") or []
+    material = [c for c in changes if c.get("material") is not False]
+    housekeeping = [c for c in changes if c.get("material") is False]
+    bad = {canon(b) for b in ((run.get("quotes") or {}).get("bad") or [])}
 
-    def arg(x):
-        refs = list(dict.fromkeys(t for t in (topic_of(i) for i in ids_of(x)) if t))
-        text = re.sub(r"\[?\(?\bC\d+(?:\s*(?:,|and|&)\s*C\d+)*\)?\]?\s*:?\s*", "", x).strip()
-        text = text[:1].upper() + text[1:]
-        return "&bull; " + _e(text) + (f' <font color="#6b7280" size="7.5">[{_e("; ".join(refs))}]</font>' if refs else "")
+    def pairs(c):
+        """Exact before/after wording for a change: from the code diff when it has the ids, else the model's quotes."""
+        # display only: the changed sentences of each cited chunk, with "…" for the rest (no full passage in the brief)
+        got = [dict(old=v["old"], new=v["new"], checked=True, more=v["more"],
+                    short=_view(code[i].get("old") or "", code[i].get("new") or "", max_sents=1, ctx=0))
+               for i in _ids(c.get("id")) if i in code
+               for v in [_view(code[i].get("old") or "", code[i].get("new") or "")]]
+        if got:
+            return got
+        return [dict(old=c.get("prior"), new=c.get("newest"), checked=False,
+                     unverified=any(q and canon(q) in bad for q in (c.get("prior"), c.get("newest"))))]
 
-    # arguments
-    ar = note.get("arguments") or {}
-    if ar.get("for") or ar.get("against"):
-        lean_l = str(note.get("lean") or "").lower()
-        def col_(title, items):
-            rows = [_p(f"<b>{_e(title)}</b>", S["topic"])]
-            rows += [_p(arg(x), S["small"]) for x in items] or [_p("None given", S["muted"])]
-            return rows
-        t = Table([[col_(f"The case for \u201c{lean_l}\u201d", ar.get("for", [])), col_("The case against", ar.get("against", []))]],
-                  colWidths=[W / 2 - 4, W / 2 - 4], spaceBefore=4)
-        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), PANEL), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                               ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                               ("TOPPADDING", (0, 0), (-1, -1), 8),
-                               ("BOTTOMPADDING", (0, 0), (-1, -1), 9), ("LINEAFTER", (0, 0), (0, 0), 6, colors.white)]))
-        story.append(t)
+    rows = [dict(n=i, topic=c.get("topic") or "", tag=str(c.get("tag") or "NEUTRAL").upper(), why=c.get("why") or "",
+                 pairs=pairs(c), housekeeping=c in housekeeping, ids=_ids(c.get("id")))
+            for i, c in enumerate(material + housekeeping, 1)]
 
-    def history_text(h):
+    said, said_docs = _other_releases(rows, diff, new, corpus)
+
+    esc = note.get("escalation") or run.get("escalation") or {}
+    reasons = list(esc.get("reasons") or [])
+    mixed = any("mixed" in r for r in reasons)
+    shown = [re.sub(r"^mixed signals:\s*", "", r) for r in reasons] if mixed else reasons
+    bottom = dict(lean=str(note.get("lean") or ""), confidence=note.get("confidence") or "",
+                  reason=_first_sentence(note.get("summary")), flagged=bool(esc.get("needed")), mixed=mixed,
+                  flag_reason=_first_upper("; ".join(shown)), raw=None if note else (run.get("text") or ""),
+                  caveat=note.get("limits") if rung == "v0" else "")
+
+    path_dates = sorted(d for d, _ in rate_path)
+    true_path = true_rate_path(corpus) if corpus else None   # rate path read from the statements, in the brief only
+    precedents = []
+    topic_of = {i: c.get("topic") for c in changes for i in _ids(c.get("id"))}
+    for p in note.get("precedents") or []:
+        precedents.append(dict(date=p.get("date"), type=TYPE_TITLE.get(p.get("type"), p.get("type") or ""),
+                               url=p.get("url"), quote=p.get("quote") or "", why=p.get("note") or "",
+                               change=topic_of.get(p.get("change_id")) or p.get("change_id") or "",
+                               next=(_true_outcome_text(true_outcome(true_path, p.get("date") or "", released))
+                                     if true_path else _outcome_text(p.get("outcome") or {}, path_dates, released,
+                                                                     p.get("date") or "")),
+                               saved_next=_saved_if_different(p.get("outcome") or {},
+                                                              true_outcome(true_path, p.get("date") or "", released)
+                                                              if true_path else p.get("outcome") or {}),
+                               checked=bool(p.get("verified"))))
+    context = [dict(claim=c.get("claim") or "", quote=c.get("quote") or "", url=c.get("url"),
+                    source=" \u00b7 ".join(x for x in (c.get("domain"), c.get("date")) if x) or "source",
+                    checked=bool(c.get("verified"))) for c in (note.get("context") or [])]
+
+    q, cv, hs, cx = run.get("quotes"), run.get("cover"), run.get("hist"), run.get("ctx")
+    checks = []
+    if q and q.get("total"):
+        checks.append(("Quotes exact", f"{q['ok']}/{q['total']} found word for word in the Fed text"))
+    if cv and cv.get("total"):
+        miss = cv.get("missing") or []
+        checks.append(("Coverage", f"{cv['cited']}/{cv['total']} code-found changes addressed"
+                       + (f" (missing: {', '.join(miss)})" if miss else "")))
+    if hs and hs.get("total"):
+        checks.append(("Precedent quotes", f"{hs['ok']}/{hs['total']} found word for word in the archive passages"))
+    if cx and cx.get("total"):
+        checks.append(("Web quotes", f"{cx['ok']}/{cx['total']} found word for word in their sources"))
+    if rung in ("v5", "v5lite"):
+        rv = note.get("review") if isinstance(note.get("review"), dict) else {}
+        own = "; ".join(x for x in (rv.get("reasons") or []) if isinstance(x, str))
+        checks.append(("Self-check", "rules A to F applied before writing"
+                       + (f"; the model asked for review: {own}" if rv.get("needed") and own else
+                          "; the model did not ask for review" if rv else "")))
+        checks.append(("Escalation (code)", ("FLAGGED for the analyst: " + "; ".join(reasons)) if esc.get("needed")
+                       else "no flag"))
+    if run.get("truncated"):
+        checks.append(("Output", "the model's answer was cut off"))
+    if not code and changes:
+        checks.append(("Changes", "found by the model, not by code (no code diff at this rung)"))
+
+    return dict(
+        kind=kind, released=released, meeting=new.date, prior=prior_date, rung=rung,
+        rung_label=RUNG_LABEL.get(rung, f"{rung}: {rung_name}"), generated=datetime.now(), model=model or "model",
+        eval_note=EVAL_NOTE if new.doc_type != "statement" else None,
+        said_note=("A press conference may use the statement from the same day: the statement is released at 2:00 p.m., "
+                   "before the press conference at 2:30 p.m.")
+                  if any(d.doc_type == "statement" and _avail(d) == released for d in said_docs) else "",
+        bottom=bottom, rows=rows, said=said, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
+                                                                    _avail(d)) for d in said_docs],
+        history=_wording_history(material, code, new, recent_docs),
+        precedents=precedents, context=context, checks=checks,
+        cost=_cost(run), seconds=run.get("seconds") or 0, mode=run.get("mode") or "",
+        # statements are short: show whole sentences; minutes and press conferences get shorter excerpts
+        clip=420 if new.doc_type == "statement" else 240, max_pairs=3 if new.doc_type == "statement" else 2,
+        **_main_table(rows, new.doc_type),
+    )
+
+
+MAIN_ROWS = 8
+
+
+def _main_table(rows, doc_type):
+    """The first page shows the policy-relevant changes only (at most 8 rows, the first edit(s) of each); everything else,
+    housekeeping included, is listed in full in the appendix."""
+    pairs = 3 if doc_type == "statement" else 1
+    main = [r for r in rows if not r["housekeeping"]][:MAIN_ROWS]
+    if doc_type != "statement":          # long documents: the first changed sentence of each passage (all of it in the appendix)
+        main = [dict(r, pairs=[dict(p, old=p["short"]["old"], new=p["short"]["new"], more=0) if p.get("short") else p
+                               for p in r["pairs"]]) for r in main]
+    shown = sum(min(len(r["pairs"]), pairs) for r in main)
+    hidden = sum(len(r["pairs"]) for r in rows) - shown
+    return dict(main_rows=main, main_pairs=pairs, main_clip=1500, more=hidden)   # views are already short
+
+
+# ------------------------------------------------------------------ Markdown
+def _md(s) -> str:
+    return str(s or "").replace("|", "\\|").replace("\n", " ")
+
+
+def _md_marked(a: str, b: str, n: int = 420):
+    a, b = _clip(a, n), _clip(b, n)
+    ops = _word_ops(a, b) if a and b else None
+    if ops is None:
+        return _md(a), _md(b)
+    A = [w if k == "equal" else f"~~{w}~~" for k, w in ops if k != "ins"]
+    B = [w if k == "equal" else f"**{w}**" for k, w in ops if k != "del"]
+    return _md(" ".join(A)), _md(" ".join(B))
+
+
+def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
+    B = brief(new, run, rung_name, model, **kw)
+    L = [f"# Fed-Watch brief \u00b7 {B['kind']} {_long(B['released'])}", ""]
+    sub = [f"Compared with {_long(B['prior'])}" if B["prior"] else "No earlier release to compare with"]
+    if B["released"] != B["meeting"]:
+        sub.append(f"meeting of {_long(B['meeting'])}")
+    L += [" \u00b7 ".join(sub) + "  ", f"Rung {B['rung_label']} \u00b7 generated {B['generated']:%b %d, %Y %H:%M}  ",
+          f"**{DRAFT}**", ""]
+    if B["eval_note"]:
+        L += [f"*{B['eval_note']}*", ""]
+
+    b = B["bottom"]
+    L += ["## Bottom line", ""]
+    if b["raw"] is not None:
+        L += ["> No structured note at this rung. Model output:", ""] + [f"> {x}" for x in b["raw"].splitlines() if x.strip()]
+    else:
+        L.append(f"> **{b['lean'] or 'No call'}**" + (f" ({b['confidence']} confidence)" if b["confidence"] else "")
+                 + (f": {b['reason']}" if b["reason"] else ""))
+        if b["flagged"]:
+            L += [">", f"> **{'Mixed meeting' if b['mixed'] else 'Flagged'} \u2013 analyst to confirm.** {b['flag_reason']}"]
+        if b["caveat"]:
+            L += [">", f"> {b['caveat']}"]
+    L.append("")
+
+    def md_table(rows, max_pairs, clip):
+        out = ["| # | Previous wording | New wording | Tag | Why |", "|---|---|---|---|---|"]
+        head = False
+        for r in rows:
+            if r["housekeeping"] and not head:
+                out.append("| | **Housekeeping (no policy signal)** | | | |")
+                head = True
+            olds, news = [], []
+            for p in r["pairs"][:max_pairs]:
+                if not (p.get("old") or p.get("new")):
+                    olds.append("*No quote found*")
+                    news.append("*No quote found*")
+                    continue
+                o, n = _md_marked(p.get("old") or "", p.get("new") or "", clip)
+                mark = " *(unverified)*" if p.get("unverified") else ""
+                more = f" *(+{p['more']} more changed sentences in this passage)*" if p.get("more") else ""
+                olds.append((o or "*(new text)*") + mark)
+                news.append((n or "*(removed)*") + mark + more)
+            out.append(f"| {r['n']} | {'<br>'.join(olds)} | {'<br>'.join(news)} | {r['tag'].capitalize()} | "
+                       f"**{_md(r['topic'])}.** {_md(r['why'])} |")
+        return out + [""]
+
+    if B["rows"]:
+        L += ["## What changed", "", "Policy-relevant changes first. Added words in **bold**, removed words "
+              "~~struck through~~.", ""]
+        L += md_table(B["main_rows"], B["main_pairs"], B["main_clip"])
+        if B["more"]:
+            L += [f"*+{B['more']} more changes (see appendix)*", ""]
+
+    if B["said"]:
+        L += ["## What the other releases said", "",
+              "*Retrieved by code; not used for the call.* Searched: " + "; ".join(B["said_docs"]) + ".", ""]
+        for it in B["said"]:
+            L += [f"**#{it['n']} {_md(it['topic'])}** ({it['tag'].capitalize()})", ""]
+            for h in it["hits"]:
+                src = _doc_label(h["type"], h["date"], h["released"])
+                src = f"[{src}]({h['url']})" if h.get("url") else src
+                if h.get("same_as"):
+                    L.append(f"- {src}: same passage as #{h['same_as']} \u2014 matched on: {', '.join(h['shared'])}")
+                    continue
+                L.append(f"- {src}: \u201c{_md(h['quote'])}\u201d" + (" \u2713 quote checked" if h["checked"] else
+                                                                       " (quote not found in the document)")
+                         + f" \u2014 matched on: {', '.join(h['shared'])}")
+            L.append("")
+        L += [f"*Only documents public before the release ({_long(B['released'])}) were searched."
+              + (f" {B['said_note']}" if B["said_note"] else "") + "*", ""]
+
+    def md_history():
         out = []
-        for part in dict.fromkeys(str(h or "").split("; ")):
-            m = re.search(r"returns from the (\d{4}-\d{2}-\d{2})", part)
-            n_ = re.search(r"in place for (\d+\+?) releases", part)
-            if part.startswith("new wording, not in"):
-                out.append("new wording")
-            elif m:
-                out.append(f"wording last used {_long(m.group(1))}")
-            elif n_:
-                out.append(f"replaces wording used in {n_.group(1)} releases")
-        return ", ".join(dict.fromkeys(out))
+        if B["history"]:
+            out += ["Each changed sentence as it read in the last 3 releases (oldest first). "
+                  "Differences from the release before are marked.", ""]
+            for h in B["history"]:
+                out.append(f"**{_md(h['topic'])}** ({h['tag'].capitalize()})")
+                out.append("")
+                prev = None
+                for d, s in h["versions"]:
+                    label = f"{_long(d)}" + (" (this release)" if d == B["meeting"] else "")
+                    if not s:
+                        out.append(f"- {label}: *no similar sentence*")
+                    elif prev:
+                        out.append(f"- {label}: {_md_marked(prev, s)[1]}")
+                    else:
+                        out.append(f"- {label}: {_md(_clip(s))}")
+                    prev = s or prev
+                out.append("")
+        return out
 
-    def wording(c):
-        pairs = [code[i] for i in ids_of(c.get("id")) if i in code] or [dict(old=c.get("prior"), new=c.get("newest"), model=True)]
-        rows = []
-        for pr in pairs[:3]:
-            # long passages (minutes, press conferences) are shortened so one card always fits on a page
-            b, a = _marked(_clip(pr.get("old") or ""), _clip(pr.get("new") or ""))
-            if pr.get("model"):
-                b, a = b + flag(pr.get("old")), a + flag(pr.get("new"))
-            rows.append([_p(f'<font color="{DEL}"><b>BEFORE</b></font><br/><font color="#9aa1ab" size="7">{_e(plabel)}</font>', S["small"]),
-                         _p(b or '<font color="#9aa1ab">(new text)</font>', S["small"])])
-            rows.append([_p(f'<font color="{INS}"><b>AFTER</b></font><br/><font color="#9aa1ab" size="7">{_e(nlabel)}</font>', S["small"]),
-                         _p(a or '<font color="#9aa1ab">(removed)</font>', S["small"])])
-        if len(pairs) > 3:
-            rows.append(["", _p(f"+{len(pairs) - 3} more edits in this group", S["muted"])])
-        t = Table(rows, colWidths=[1.35 * inch, W - 1.35 * inch - 16])
-        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                               ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    if B["history"] or B["precedents"] or B["context"]:
+        L += ["## How this compares with the past", ""]
+        if B["history"]:
+            L += ["*Wording history of each changed sentence (last 3 releases): see the appendix.*", ""]
+        if B["precedents"]:
+            L += ["### Precedents", "", "Similar wording in the past and what followed.", ""]
+            for p in B["precedents"]:
+                when = f"{_long(p['date'])} \u00b7 {p['type']}"
+                when = f"[{when}]({p['url']})" if p.get("url") else when
+                L += [f"**{when}**" + (f" \u2013 relates to: {_md(p['change'])}" if p["change"] else ""), "",
+                      f"> \u201c{_md(p['quote'])}\u201d" + (" \u2713 quote checked" if p["checked"] else " (quote not found in passage)"),
+                      "", f"- Why it is similar: {_md(p['why'])}", f"- What happened next: {_md(p['next'])}"]
+                if p["saved_next"]:
+                    L.append(f"  *(recomputed in code from the statements; the saved run said: {_md(p['saved_next'])})*")
+                L.append("")
+            L += [f"*Only documents public before the release ({_long(B['released'])}) were searched; outcomes after "
+                  f"the release are not shown.*", ""]
+        if B["context"]:
+            L += ["### Outside context (web)", ""]
+            for c in B["context"]:
+                src = f"[{c['source']}]({c['url']})" if c.get("url") else c["source"]
+                L.append(f"- {_md(c['claim'])} \u201c{_md(c['quote'])}\u201d ({src})"
+                         + ("" if c["checked"] else " *(quote not found in source)*"))
+            L.append("")
+
+    if B["checks"]:
+        L += ["## Checks", ""] + [f"- **{k}:** {_md(v)}" for k, v in B["checks"]] + [""]
+
+    if B["rows"] and B["more"]:
+        L += ["## Appendix: full list of changes", "", "Every change found, in the order of the table above, "
+              "housekeeping last.", ""] + md_table(B["rows"], 10 ** 6, 1500)
+    if B["history"]:
+        L += ["## Appendix: wording history", ""] + md_history()
+
+    L += ["---", f"Model {B['model']} \u00b7 cost ${B['cost']:.3f} (at ${PRICE_IN:.0f} / ${PRICE_OUT:.0f} per million tokens) \u00b7 "
+          f"{B['seconds']:.0f} sec  ", f"{DRAFT}. Quotes and changes are checked in code; the interpretation is not. "
+          "Not investment advice.", ""]
+    return "\n".join(L)
+
+
+# ------------------------------------------------------------------ PDF
+_FONT = {}
+
+
+def _font():
+    """One embedded font family: Inter if its files are found, else the system Helvetica (embedded), else the
+    built-in Helvetica (not embedded). Returns (regular, bold, italic, bold-italic, embedded)."""
+    if _FONT:
+        return _FONT["f"]
+    import glob
+    import os
+    from reportlab.lib.fonts import addMapping
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    here = os.path.join(os.path.dirname(__file__), "fonts")
+    dirs = [here, os.path.expanduser("~/Library/Fonts"), "/Library/Fonts", "/usr/share/fonts/truetype/inter"]
+    find = lambda name: next((p for d in dirs for p in glob.glob(os.path.join(d, name))), None)
+    inter = [find(f"Inter-{s}.ttf") for s in ("Regular", "Bold", "Italic", "BoldItalic")]
+    out = None
+    try:
+        if all(inter):
+            faces = [TTFont(n, p) for n, p in zip(("FW", "FW-B", "FW-I", "FW-BI"), inter)]
+        else:
+            ttc = "/System/Library/Fonts/Helvetica.ttc"
+            faces = [TTFont(n, ttc, subfontIndex=i) for n, i in zip(("FW", "FW-B", "FW-I", "FW-BI"), (0, 1, 2, 3))]
+        for f in faces:
+            pdfmetrics.registerFont(f)
+        pdfmetrics.registerFontFamily("FW", normal="FW", bold="FW-B", italic="FW-I", boldItalic="FW-BI")
+        for b, i, n in ((0, 0, "FW"), (1, 0, "FW-B"), (0, 1, "FW-I"), (1, 1, "FW-BI")):
+            addMapping("FW", b, i, n)
+        out = ("FW", "FW-B", "FW-I", "FW-BI", True)
+    except Exception:   # noqa: BLE001  no embeddable font on this machine
+        out = ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique", False)
+    _FONT["f"] = out
+    return out
+
+
+def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.pdfgen import canvas as rl_canvas
+    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    B = brief(new, run, rung_name, model, **kw)
+    REG, BOLD, ITAL, _BI, embedded = _font()
+    H = colors.HexColor
+    BAND, BOX, INK, SEC, LINE, META, AMBER = (H(x) for x in ("#0B1220", "#111827", "#111827", "#6B7280", "#E5E7EB",
+                                                             "#94A3B8", "#F59E0B"))
+    SOFT = H("#F8FAFC")
+    TONE = {"HAWKISH": "#DC2626", "DOVISH": "#2563EB", "NEUTRAL": "#6B7280"}
+    GREEN, WARN = "#15803D", "#B45309"
+    PW, PH = letter
+    MX = 0.65 * inch
+    W = PW - 2 * MX
+    T_SIZE, S_SIZE, B_SIZE, F_SIZE = 22, 14, 10, 8      # the only sizes
+
+    FALLBACK = {"→": "->", "✓": "", "−": "-", "‹": "<", "›": ">", " ": " ",
+                " ": " ", "‑": "-", "≤": "<=", "≥": ">="}
+    if embedded:
+        from reportlab.pdfbase import pdfmetrics
+        cmap = pdfmetrics.getFont(REG).face.charToGlyph
+
+    def A(s) -> str:
+        s = str(s or "")
+        if embedded:   # keep every character the embedded font has; map the rest
+            return "".join(ch if ord(ch) in cmap or ch in "\n\t" else FALLBACK.get(ch, "?") for ch in s)
+        for a, b in (("→", "->"), ("≤", "<="), ("≥", ">="), ("−", "-"), ("‹", "<"),
+                     ("›", ">"), (" ", " "), (" ", " "), ("‑", "-"), ("✓", "")):
+            s = s.replace(a, b)
+        return s.encode("cp1252", "replace").decode("cp1252")
+
+    def e(s):
+        return escape(A(s))
+
+    def P(text, st):
+        return Paragraph(A(text), st)
+
+    base = dict(fontName=REG, textColor=INK, fontSize=B_SIZE, leading=14, alignment=TA_LEFT)
+    S = {
+        "h1": ParagraphStyle("h1", **{**base, "fontName": BOLD, "fontSize": S_SIZE, "leading": 18,
+                                      "spaceBefore": 18, "spaceAfter": 6, "keepWithNext": 1}),
+        "h2": ParagraphStyle("h2", **{**base, "fontName": BOLD, "spaceBefore": 10, "spaceAfter": 3, "keepWithNext": 1}),
+        "body": ParagraphStyle("body", **base),
+        "sec": ParagraphStyle("sec", **{**base, "textColor": SEC}),
+        "white": ParagraphStyle("white", **{**base, "textColor": colors.white}),
+        "call": ParagraphStyle("call", **{**base, "fontName": BOLD, "fontSize": S_SIZE, "leading": 18, "textColor": colors.white}),
+        "th": ParagraphStyle("th", **{**base, "fontName": BOLD, "textColor": colors.white}),
+        "foot": ParagraphStyle("foot", **{**base, "fontSize": F_SIZE, "leading": 10.5, "textColor": SEC}),
+        "intro": ParagraphStyle("intro", **{**base, "fontSize": F_SIZE, "leading": 10.5, "textColor": SEC, "keepWithNext": 1}),
+    }
+
+    def marked(a, b, n=None):
+        a, b = _clip(a, n or B["clip"]), _clip(b, n or B["clip"])
+        ops = _word_ops(a, b) if a and b else None
+        if ops is None:
+            return e(a), e(b)
+        X = [e(w) if k == "equal" else f'<font color="#9CA3AF"><strike>{e(w)}</strike></font>' for k, w in ops if k != "ins"]
+        Y = [e(w) if k == "equal" else f"<b>{e(w)}</b>" for k, w in ops if k != "del"]
+        return " ".join(X), " ".join(Y)
+
+    def tag_html(t):
+        return f'<font color="{TONE.get(t, TONE["NEUTRAL"])}"><b>{e(t.capitalize())}</b></font>'
+
+    def grid(data, cw, header=True, extra=()):
+        # long rows may break across pages; the header is not repeated (with splitInRow it would also repeat mid-page)
+        t = Table(data, colWidths=cw, repeatRows=0, splitInRow=1)
+        st = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 1 if header else 0), (-1, -1), 0.5, LINE),
+              ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+              ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]
+        if header:
+            st.append(("BACKGROUND", (0, 0), (-1, 0), BAND))
+        t.setStyle(TableStyle(st + list(extra)))
         return t
 
-    # key shifts
-    if key:
-        story.append(_p(f"KEY SHIFTS  ({len(key)} MATERIAL, MOST IMPORTANT FIRST)", S["h2"]))
-        for k, c in enumerate(key, 1):
-            tag = str(c.get("tag", "NEUTRAL")).upper()
-            col = TONE.get(tag, TONE["NEUTRAL"])
-            hist = history_text(c.get("history"))
-            body = [_p(f'<b>{k}. {_e(c.get("topic", ""))}</b>  <font color="{_hex(col)}" size="8"><b>{tag}</b></font>', S["body"]),
-                    _p(_e(c.get("why", "")), S["small"])]
-            if hist:
-                body.append(_p(f'<font color="#9aa1ab" size="7.5">Wording: {_e(hist)}</font>', S["small"]))
-            body.append(Spacer(1, 3))
-            body.append(wording(c))
-            card = Table([[body]], colWidths=[W])
-            card.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, -1), 3, col), ("BOX", (0, 0), (-1, -1), 0.5, LINE),
-                                      ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                                      ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-            story.append(KeepTogether([card, Spacer(1, 6)]))
+    story = [Spacer(1, 1.05 * inch)]          # room for the header band drawn on page 1
+    if B["eval_note"]:                        # minutes and press conferences: small note under the header
+        story += [P(f"<i>{e(B['eval_note'])}</i>", S["foot"]), Spacer(1, 6)]
 
-    # what it means
-    if note.get("implications"):
-        story.append(_p("WHAT IT MEANS  (INTERPRETATION)", S["h2"]))
-        for k, i in enumerate(note["implications"], 1):
-            a = f'<br/><font color="#6b7280">Assumes {_e(i.get("assumption", ""))}</font>' if i.get("assumption") else ""
-            story.append(_p(f"<b>{k}.</b> {_e(i.get('text', ''))}{a}", S["small"]))
-            story.append(Spacer(1, 3))
+    # 2. bottom line
+    b = B["bottom"]
+    if b["raw"] is not None:
+        bar = H(TONE["NEUTRAL"])
+        inner = [P("<b>Bottom line.</b> No structured note at this rung. Model output:", S["white"])]
+        inner += [P(e(re.sub(r"^#+\s*", "", x)).replace("**", ""), S["white"]) for x in b["raw"].splitlines() if x.strip()][:25]
+    else:
+        lean = b["lean"] or "No call"
+        bar = H(TONE.get(lean.upper(), "#16A34A" if lean.lower() == "no material change" else TONE["NEUTRAL"]))
+        conf = f'  <font name="{REG}" size="{B_SIZE}" color="#94A3B8">{e(b["confidence"])} confidence</font>' if b["confidence"] else ""
+        inner = [P(f'<font size="{F_SIZE}" color="#94A3B8"><b>BOTTOM LINE</b></font>', S["white"]), Spacer(1, 2),
+                 P(f"{e(lean.upper())}{conf}", S["call"]), Spacer(1, 2), P(e(b["reason"]), S["white"])]
+        if b["flagged"]:
+            label = "Mixed meeting – analyst to confirm." if b["mixed"] else "Flagged – analyst to confirm."
+            inner += [Spacer(1, 6), P(f'<font color="#FBBF24"><b>{e(label)}</b></font> '
+                                      f'<font color="#CBD5E1">{e(b["flag_reason"])}</font>', S["white"])]
+        if b["caveat"]:
+            inner += [Spacer(1, 6), P(f'<font color="#CBD5E1">{e(b["caveat"])}</font>', S["white"])]
+    box = Table([[inner]], colWidths=[W])
+    box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), BOX), ("LINEBEFORE", (0, 0), (0, -1), 5, bar),
+                             ("LEFTPADDING", (0, 0), (-1, -1), 16), ("RIGHTPADDING", (0, 0), (-1, -1), 16),
+                             ("TOPPADDING", (0, 0), (-1, -1), 12), ("BOTTOMPADDING", (0, 0), (-1, -1), 14)]))
+    story.append(box)
 
-    # precedents (v4)
-    if note.get("precedents"):
-        story.append(_p("PRECEDENTS FROM THE ARCHIVE  (HISTORY, NOT PREDICTION)", S["h2"]))
-        rows = []
-        for pr in note["precedents"]:
-            o = pr.get("outcome") or {}
-            when = f"{_long(pr.get('date'))} \u00b7 {TYPE_TITLE.get(pr.get('type'), pr.get('type') or '')}" if pr.get("date") else "passage not found"
-            link = f'<link href="{_e(pr["url"])}" color="#2f80c0">{_e(when)}</link>' if pr.get("url") else _e(when)
-            nxt = (f'<br/><font color="#6b7280">Next: {_e(o["next"])} at the {_e(_long(o["next_date"]))} meeting; '
-                   f'{_e(o["total"])} over {o["over"]} meetings</font>') if o.get("next") else ""
-            ver = "" if pr.get("verified") else ' <font color="#b7791f">(quote not found in passage)</font>'
-            rows.append([_p(f"<b>{_e(pr.get('change_id') or '')}</b>", S["small"]),
-                         _p(f"{link}<br/>{_e(pr.get('note', ''))}<br/><i>\"{_e(pr.get('quote', ''))}\"</i>{ver}{nxt}", S["small"])])
-        t = Table(rows, colWidths=[0.6 * inch, W - 0.6 * inch])
-        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
-                               ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6), ("LEFTPADDING", (0, 0), (-1, -1), 2)]))
-        story.append(t)
+    # 3. what changed
+    def change_table(rows, max_pairs, clip, short=True, split=False):
+        """split=True (appendix): one table row per edit, so a change with many edits can break across pages."""
+        cw = [0.32 * inch, 2.2 * inch, 2.2 * inch, 0.78 * inch]
+        cw.append(W - sum(cw))
+        data = [[P(x, S["th"]) for x in ("#", "Previous wording", "New wording", "Tag", "Why")]]
+        extra, head = [], False
+        for r in rows:
+            if r["housekeeping"] and not head:
+                data.append([P("<b>Housekeeping (no policy signal)</b>", S["sec"]), "", "", "", ""])
+                k = len(data) - 1
+                extra += [("SPAN", (0, k), (-1, k)), ("BACKGROUND", (0, k), (-1, k), SOFT)]
+                head = True
+            olds, news = [], []
+            for p in r["pairs"][:max_pairs]:
+                if not (p.get("old") or p.get("new")):
+                    olds.append('<font color="#9CA3AF">No quote found</font>')
+                    news.append('<font color="#9CA3AF">No quote found</font>')
+                    continue
+                o, n = marked(p.get("old") or "", p.get("new") or "", clip)
+                mark = f' <font color="{WARN}" size="{F_SIZE}">(unverified)</font>' if p.get("unverified") else ""
+                more = (f'<br/><font color="#9CA3AF" size="{F_SIZE}">+{p["more"]} more changed sentences in this passage'
+                        f'</font>' if p.get("more") else "")
+                olds.append((o or '<font color="#9CA3AF">(new text)</font>') + mark)
+                news.append((n or '<font color="#9CA3AF">(removed)</font>') + mark + more)
+            why = _short(r["why"]) if short else r["why"]
+            first = [P(str(r["n"]), S["sec"]), P(tag_html(r["tag"]), S["body"]),
+                     P(f"<b>{e(r['topic'])}.</b> <font color=\"#6B7280\">{e(why)}</font>", S["body"])]
+            if split:
+                for k, (o, n) in enumerate(zip(olds, news)):
+                    a, b, c = first if k == 0 else ("", "", "")
+                    data.append([a, P(o, S["body"]), P(n, S["body"]), b, c])
+                    if k:
+                        extra.append(("LINEABOVE", (1, len(data) - 1), (2, len(data) - 1), 0.25, LINE))
+                continue
+            data.append([first[0], P("<br/><br/>".join(olds), S["body"]), P("<br/><br/>".join(news), S["body"]),
+                         first[1], first[2]])
+        return grid(data, cw, extra=extra)
 
-    # outside context (v3)
-    if note.get("context"):
-        story.append(_p("OUTSIDE CONTEXT  (WEB, EACH QUOTE CHECKED AGAINST ITS SOURCE)", S["h2"]))
-        for c in note["context"]:
-            src = (f'<link href="{_e(c["url"])}" color="#2f80c0">{_e(c.get("domain", "source"))}'
-                   f'{DOT + _e(c.get("date")) if c.get("date") else ""}</link>') if c.get("url") else "source not in list"
-            ver = "" if c.get("verified") else ' <font color="#b7791f">(quote not found in source)</font>'
-            story.append(_p(f"&bull; {_e(c.get('claim', ''))} <font color=\"#6b7280\">\"{_e(c.get('quote', ''))}\"</font>{ver} [{src}]", S["small"]))
-            story.append(Spacer(1, 3))
+    if B["rows"]:
+        story.append(P("What changed", S["h1"]))
+        story.append(P("Policy-relevant changes first. Added words in <b>bold</b>, removed words <strike>struck through"
+                       "</strike>. Tags are relative to the previous release.", S["intro"]))
+        story.append(Spacer(1, 4))
+        story.append(change_table(B["main_rows"], B["main_pairs"], B["main_clip"]))
+        if B["more"]:
+            story.append(Spacer(1, 4))
+            story.append(P(f"+{B['more']} more changes (see appendix)", S["sec"]))
 
-    # unchanged
-    if note.get("unchanged"):
-        story.append(_p("UNCHANGED", S["h2"]))
-        for u in note["unchanged"]:
-            story.append(_p(f"\u201c{_e(u)}\u201d{flag(u)}", S["muted"]))
+    # 3b. what the other releases said
+    if B["said"]:
+        lead = [P("What the other releases said", S["h1"]),          # heading travels with the first card
+                P("<b>Retrieved by code; not used for the call.</b> Searched: " + e("; ".join(B["said_docs"])) + ".",
+                  S["intro"]), Spacer(1, 4)]
+        cw = [1.75 * inch, W - 1.75 * inch]
+        for it in B["said"]:
+            rows = []
+            for h in it["hits"]:
+                src = e(_doc_label(h["type"], h["date"], h["released"]))
+                src = f'<link href="{e(h["url"])}" color="#2563EB">{src}</link>' if h.get("url") else src
+                if h.get("same_as"):
+                    rows.append([P(src, S["body"]), P(f'<font color="#6B7280">Same passage as #{h["same_as"]}. '
+                                                      f'Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
+                    continue
+                chk = (f'<font color="{GREEN}"><b>quote checked</b></font>' if h["checked"]
+                       else f'<font color="{WARN}"><b>quote not found in the document</b></font>')
+                rows.append([P(src, S["body"]),
+                             P(f"<i>“{e(h['quote'])}”</i><br/>{chk}  "
+                               f'<font color="#6B7280">Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
+            head = P(f"<b>#{it['n']} {e(it['topic'])}</b>  {tag_html(it['tag'])}", S["body"])
+            story.append(KeepTogether(lead + [Spacer(1, 6), head, Spacer(1, 3), grid(rows, cw, header=False)]))
+            lead = []
+        story.append(Spacer(1, 5))
+        story.append(P(f"Only documents public before the release ({e(_long(B['released']))}) were searched."
+                       + (f" {e(B['said_note'])}" if B["said_note"] else ""), S["foot"]))
 
-    # baseline / unparsed text
-    if not note:
-        story.append(_p("MODEL OUTPUT", S["h2"]))
-        for line in (run.get("text") or "").splitlines():
-            if line.strip():
-                story.append(_p(_e(re.sub(r"^#+\s*", "", line)).replace("**", ""), S["small"]))
+    # 4. how this compares with the past
+    if B["history"] or B["precedents"] or B["context"]:
+        pend = [P("How this compares with the past", S["h1"])]   # headings travel with the first card below them
 
-    if routine:
-        n_ids = sum(len(ids_of(c.get("id"))) or 1 for c in routine)
-        story.append(_p("ROUTINE EDITS", S["h2"]))
-        story.append(_p(f"{n_ids} routine edit{'s' if n_ids != 1 else ''} ({_e(', '.join(c.get('topic', '') for c in routine))}): no policy signal.", S["muted"]))
+        def put(flow):
+            story.append(KeepTogether(pend + [Spacer(1, 6), flow]))
+            pend.clear()
 
-    if note.get("limits"):
-        story.append(Spacer(1, 8))
-        lim = Table([[_p(f"<b>Limits.</b> {_e(note['limits'])}", S["small"])]], colWidths=[W])
-        lim.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), PANEL), ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                                 ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-        story.append(KeepTogether(lim))
+        if B["history"]:
+            story.extend(pend)
+            pend.clear()
+            story.append(P("Wording history of each changed sentence (last 3 releases): see the appendix.", S["sec"]))
+            story.append(Spacer(1, 4))
+        if B["precedents"]:
+            pend += [P("Precedents", S["h2"]), P("Similar wording in the past and what followed.", S["intro"])]
+            for p in B["precedents"]:
+                when = f"{_long(p['date'])} · {p['type']}"
+                when = f'<link href="{e(p["url"])}" color="#2563EB"><b>{e(when)}</b></link>' if p.get("url") else f"<b>{e(when)}</b>"
+                chk = (f'<font color="{GREEN}"><b>quote checked</b></font>' if p["checked"]
+                       else f'<font color="{WARN}"><b>quote not found in passage</b></font>')
+                rel = f'<font color="#6B7280">  relates to: {e(p["change"])}</font>' if p["change"] else ""
+                inner = [P(when + rel, S["body"]), Spacer(1, 3),
+                         P(f"<i>“{e(p['quote'])}”</i>  {chk}", S["body"]), Spacer(1, 3),
+                         P(f'<font color="#6B7280">Why it is similar:</font> {e(p["why"])}', S["body"]),
+                         P(f'<font color="#6B7280">What happened next:</font> {e(p["next"])}', S["body"])]
+                if p["saved_next"]:
+                    inner.append(P(f'Recomputed in code from the statements; the saved run said: {e(p["saved_next"])}',
+                                   S["foot"]))
+                card = Table([[inner]], colWidths=[W])
+                card.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, LINE), ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                                          ("RIGHTPADDING", (0, 0), (-1, -1), 12), ("TOPPADDING", (0, 0), (-1, -1), 9),
+                                          ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
+                put(card)
+            story.append(Spacer(1, 5))
+            story.append(P(f"Only documents public before the release ({e(_long(B['released']))}) were searched; "
+                           "outcomes after the release are not shown.", S["foot"]))
+        if B["context"]:
+            story.extend(pend)
+            pend.clear()
+            story.append(P("Outside context (web)", S["h2"]))
+            for c in B["context"]:
+                src = f'<link href="{e(c["url"])}" color="#2563EB">{e(c["source"])}</link>' if c.get("url") else e(c["source"])
+                ver = "" if c["checked"] else f' <font color="{WARN}">(quote not found in source)</font>'
+                story.append(P(f"&bull; {e(c['claim'])} <i>“{e(c['quote'])}”</i>{ver} [{src}]", S["body"]))
+                story.append(Spacer(1, 3))
 
-    def footer(canvas, _doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(FAINT)
-        canvas.drawString(0.65 * inch, 0.4 * inch, _ascii(
-            "Fed-Watch agent \u00b7 AI-generated from public Fed documents \u00b7 quotes and changes checked in code, "
-            "interpretation is not \u00b7 not investment advice"))
-        canvas.drawRightString(letter[0] - 0.65 * inch, 0.4 * inch, f"{_doc.page}")
-        canvas.restoreState()
+    # 5. checks
+    if B["checks"]:
+        rows = [[P(f"<b>{e(k)}</b>", S["body"]), P(e(v), S["sec"])] for k, v in B["checks"]]
+        story.append(KeepTogether([P("Checks", S["h1"]), grid(rows, [1.6 * inch, W - 1.6 * inch], header=False)]))
 
-    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    # appendix: the full table, then the wording history
+    if (B["rows"] and B["more"]) or B["history"]:
+        story.append(PageBreak())
+    if B["rows"] and B["more"]:
+        story.append(P("Appendix: full list of changes", S["h1"]))
+        story.append(P("Every change found, in the order of the table above, housekeeping last.", S["intro"]))
+        story.append(Spacer(1, 4))
+        story.append(change_table(B["rows"], 10 ** 6, 1500, short=False, split=True))
+    if B["history"]:
+        lead = [P("Appendix: wording history", S["h1"]),
+                P("Each changed sentence as it read in the last 3 releases, oldest first. "
+                  "Differences from the release before are marked.", S["intro"])]
+        for h in B["history"]:
+            rows, prev = [], None
+            for d, s_ in h["versions"]:
+                lab = f"<b>{e(_long(d))}</b>" + (f'<br/><font size="{F_SIZE}" color="#6B7280">this release</font>'
+                                                if d == B["meeting"] else "")
+                if not s_:
+                    txt = '<font color="#9CA3AF">no similar sentence</font>'
+                elif prev:
+                    txt = marked(prev, s_)[1]
+                else:
+                    txt = e(_clip(s_))
+                rows.append([P(lab, S["body"]), P(txt, S["body"])])
+                prev = s_ or prev
+            t = grid(rows, [1.15 * inch, W - 1.15 * inch - 14], header=False)
+            card = Table([[[P(f"<b>{e(h['topic'])}</b>  {tag_html(h['tag'])}", S["body"]), Spacer(1, 3), t]]],
+                         colWidths=[W])
+            card.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, -1), 3, H(TONE.get(h["tag"], TONE["NEUTRAL"]))),
+                                      ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 4),
+                                      ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+            story.append(KeepTogether(lead + [Spacer(1, 6), card]))
+            lead = []
+
+    # 1 + 6. header band (page 1) and footer (every page, "page X of Y")
+    meta = [f"Compared with {_long(B['prior'])}" if B["prior"] else "No earlier release to compare with"]
+    if B["released"] != B["meeting"]:
+        meta.append(f"meeting of {_long(B['meeting'])}")
+    meta += [B["rung_label"], f"generated {B['generated']:%b %d, %Y %H:%M}"]
+    meta = A("  ·  ".join(meta))
+    title = A(f"Fed-Watch brief · {B['kind']} {_long(B['released'])}")
+    foot1 = A(f"Model {B['model']} · cost ${B['cost']:.3f} (at ${PRICE_IN:.0f} / ${PRICE_OUT:.0f} per million tokens) "
+              f"· {B['seconds']:.0f} sec")
+    foot2 = A(f"{DRAFT}. Quotes and changes are checked in code; the interpretation is not. Not investment advice.")
+
+    def band(c):
+        top = 1.35 * inch
+        c.setFillColor(BAND)
+        c.rect(0, PH - top, PW, top, stroke=0, fill=1)
+        c.setFillColor(colors.white)
+        c.setFont(BOLD, T_SIZE)
+        c.drawString(MX, PH - 0.68 * inch, title)
+        c.setFillColor(META)
+        c.setFont(REG, B_SIZE)
+        c.drawString(MX, PH - 0.93 * inch, meta)
+        chip = A(DRAFT.upper())
+        cw_ = c.stringWidth(chip, BOLD, F_SIZE) + 14
+        c.setFillColor(AMBER)
+        c.roundRect(MX, PH - 1.2 * inch, cw_, 14, 3, stroke=0, fill=1)
+        c.setFillColor(BAND)
+        c.setFont(BOLD, F_SIZE)
+        c.drawString(MX + 7, PH - 1.2 * inch + 4.2, chip)
+
+    class Numbered(rl_canvas.Canvas):
+        def __init__(self, *a, **k):
+            k.setdefault("initialFontName", REG)     # no stray reference to the built-in, non-embedded Helvetica
+            k.setdefault("initialFontSize", B_SIZE)
+            super().__init__(*a, **k)
+            self._pages = []
+
+        def showPage(self):
+            self._pages.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            n = len(self._pages)
+            for st in self._pages:
+                self.__dict__.update(st)
+                if self._pageNumber == 1:
+                    band(self)
+                self.setStrokeColor(LINE)
+                self.setLineWidth(0.5)
+                self.line(MX, 0.62 * inch, PW - MX, 0.62 * inch)
+                self.setFont(REG, F_SIZE)
+                self.setFillColor(SEC)
+                self.drawString(MX, 0.45 * inch, foot1)
+                self.drawString(MX, 0.32 * inch, foot2)
+                self.drawRightString(PW - MX, 0.45 * inch, f"Page {self._pageNumber} of {n}")
+                super().showPage()
+            super().save()
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=MX, rightMargin=MX, topMargin=0.6 * inch,
+                            bottomMargin=0.8 * inch, title=title, author="Fed-Watch agent")
+    doc.build(story, canvasmaker=Numbered)
     return buf.getvalue()

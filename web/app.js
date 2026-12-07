@@ -96,12 +96,10 @@ async function run(which) {
   renderAll();
 }
 function download() {
-  const r = S.runs[S.rung]; if (!r) return;
-  const d = doc(S.newId);
-  const md = r.note ? noteToMd(r.note) : r.text;
-  const blob = new Blob([`# ${TYPE_TITLE[d.type] || d.type}, ${fmtLong(d.date)} (${S.rung})\n\n${md}\n`], { type: "text/markdown" });
+  // same brief as the PDF, built by fedwatch/report.py
+  if (!S.runs[S.rung]) return;
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob); a.download = `fedwatch_${d.date}_${d.type}_${S.rung}.md`; a.click();
+  a.href = `/api/report?new=${S.newId}&rung=${S.rung}&fmt=md`; a.download = ""; a.click();
 }
 
 /* ------------------------------------------------------------------ render: top + sidebar */
@@ -121,7 +119,9 @@ function renderMain() {
   const d = doc(S.newId);
   const busy = !!S.running;
   const tabs = [["brief", "Brief"], ["changes", "Track changes"], ["compare", "Compare rungs"]];
-  const order = S.docs.map((x, i) => ({ ...x, i })).sort((a, b) => (b.released + b.type).localeCompare(a.released + a.type));
+  // every release (statements, minutes, press conferences), newest first; each option shows its type
+  const order = S.docs.map((x, i) => ({ ...x, i }))
+    .sort((a, b) => (b.released + b.type).localeCompare(a.released + a.type));
   const asof = order.map((x) => `<option value="${x.i}" ${x.i === S.newId ? "selected" : ""}>${x.i === S.latest ? "Latest · " : ""}${esc(fmtLong(x.released))} · ${esc(TYPE_TITLE[x.type] || x.type)}</option>`).join("");
   const against = S.recent.length
     ? S.recent.map((r, k) => `<span class="rc ${k ? "" : "first"}" title="${k ? "earlier release (trend)" : "previous release (compared line by line)"}">${esc(fmtShort(r.released))}${k ? "" : " · previous"}</span>`).join("")
@@ -233,18 +233,41 @@ function histBadges(h) {
 function wordingRows(c, code, flag) {
   const prior = S.recent[0], cur = doc(S.newId);
   const fromCode = idsOf(c.id).map((i) => code && code[i]).filter(Boolean);
-  let rows = fromCode.length ? fromCode.map((x) => [x.old, x.new, false]) : [[c.prior, c.newest, true]];
+  // display only: the changed sentences of each chunk (server: fedwatch/evidence.py); the full chunk behind a toggle
+  let rows = fromCode.length ? fromCode.map((x) => [x.view ? x.view.old : x.old, x.view ? x.view.new : x.new, false, x])
+    : [[c.prior, c.newest, true, null]];
   const more = rows.length - 3; rows = rows.slice(0, 3);
-  const block = rows.map(([o, n, model]) => {
+  const block = rows.map(([o, n, model, x]) => {
+    if (!o && !n) return `<div class="wd"><p class="nil">No quote found</p></div>`;
     let [bh, ah] = inlineDiff(o || "", n || "");
     if (model) { bh = o ? flag(o, bh) : bh; ah = n ? flag(n, ah) : ah; }
+    const hidden = x && x.view && x.view.more ? `<div class="more">+${x.view.more} more changed sentence${x.view.more === 1 ? "" : "s"} in this passage</div>` : "";
+    let full = "";
+    if (x && x.view && x.view.trimmed) {
+      const [fb, fa] = inlineDiff(x.old || "", x.new || "");
+      full = `<details class="full"><summary>Show full passage</summary>
+        <div class="wl">Before</div><p>${x.old ? fb : '<span class="nil">(new text)</span>'}</p>
+        <div class="wl after">After</div><p>${x.new ? fa : '<span class="nil">(removed)</span>'}</p></details>`;
+    }
     return `<div class="wd">
       <div class="wl">Before <span>${esc(docLabel(prior))}</span></div>
       <p>${o ? bh : '<span class="nil">Not in the previous document (new text)</span>'}</p>
       <div class="wl after">After <span>${esc(docLabel(cur))}</span></div>
-      <p>${n ? ah : '<span class="nil">Removed in this document</span>'}</p></div>`;
+      <p>${n ? ah : '<span class="nil">Removed in this document</span>'}</p>${hidden}${full}</div>`;
   }).join("");
   return block + (more > 0 ? `<div class="more">+${more} more edits in this group · see Track changes</div>` : "");
+}
+
+// What the Committee did next: recomputed by the server from the statements, meetings held before this release only
+function nextHtml(p, o, mv) {
+  const t = p.outcome_true;
+  if (t === undefined) return o.next ? `<div class="next">What the Committee did next: ${mv(o.next)} at the ${esc(fmtLong(o.next_date))} meeting · ${mv(o.total)} over the next ${o.over} meeting${o.over === 1 ? "" : "s"}</div>` : "";
+  let body;
+  if (t === null) body = '<span class="nil">not available</span>';
+  else if (!t.steps) body = '<span class="nil">not yet known at the time of this release</span>';
+  else body = t.steps.map((x) => `${esc(fmtLong(x.date))} ${mv(x.move)}`).join(" · ") + (t.over > 1 ? ` <span class="nil">(net ${esc(t.total)} over ${t.over} meetings)</span>` : "");
+  const saved = p.outcome_saved_text ? `<div class="saved">Recomputed from the statements; the saved run said: ${esc(p.outcome_saved_text)}</div>` : "";
+  return `<div class="next">What the Committee did next: ${body}</div>${saved}`;
 }
 
 function noteHtml(n, bad, run) {
@@ -285,7 +308,7 @@ function noteHtml(n, bad, run) {
         <div class="sh-head"><span class="num">${k + 1}</span><h3>${esc(c.topic || "")}</h3><span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span></div>
         ${c.why ? `<p class="sh-what">${esc(c.why)}</p>` : ""}
         ${c.history ? `<div class="sh-badges">${histBadges(c.history)}</div>` : ""}
-        <details class="sh-words" ${k < 3 ? "open" : ""}><summary>Exact wording${ids.length ? `<span class="ids">${esc(ids.join(", "))}</span>` : ""}</summary>${wordingRows(c, code, flag)}</details>
+        <details class="sh-words" open><summary>Exact wording${ids.length ? `<span class="ids">${esc(ids.join(", "))}</span>` : ""}</summary>${wordingRows(c, code, flag)}</details>
       </article>`;
     });
   }
@@ -308,7 +331,7 @@ function noteHtml(n, bad, run) {
             ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${when} ↗</a>` : `<span>${when}</span>`}</div>
           <div class="t">${esc(p.note || "")}</div>
           ${p.quote ? `<div class="q ${p.verified ? "" : "unv"}">“${esc(p.quote)}”${p.verified ? "" : '<span class="unv-tag">not found in passage</span>'}</div>` : ""}
-          ${o.next ? `<div class="next">What the Committee did next: ${mv(o.next)} at the ${esc(fmtLong(o.next_date))} meeting · ${mv(o.total)} over the next ${o.over} meeting${o.over === 1 ? "" : "s"}</div>` : ""}
+          ${nextHtml(p, o, mv)}
         </li>`;
       }).join("") + `</ul>`;
   }
@@ -430,7 +453,7 @@ function renderRail() {
       h += `<h3 style="margin-top:28px">Retrieval · ${esc(g.method)}</h3>
         <p class="muted" style="margin:-4px 0 12px">Only passages public before ${esc(fmtLong(g.cutoff))}.</p>` +
         (g.passages.length ? `<ol class="srcs">${g.passages.map((p) => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">` : "<span>"}${esc(fmtLong(p.date))} · ${esc(TYPE_TITLE[p.type] || p.type)}${p.speaker ? " · " + esc(p.speaker) : ""}${p.url ? "</a>" : "</span>"}
-          <div class="m">for ${esc(p.change)} · score ${p.score}${p.outcome && p.outcome.next ? ` · next: ${esc(p.outcome.next)}` : ""}</div></li>`).join("")}</ol>`
+          <div class="m">for ${esc(p.change)} · score ${p.score}${p.outcome && p.outcome.next ? ` · outcome sent to the model: ${esc(p.outcome.next)}` : ""}</div></li>`).join("")}</ol>`
           : `<p class="muted">No passages above the relevance threshold.</p>`);
     }
     if (r.web) {
@@ -494,6 +517,10 @@ document.addEventListener("keydown", (e) => {
     const built = S.rungs.filter((r) => r.built);
     S.rung = built.length ? built[built.length - 1].id : "v0";
     S.latest = st.latest; S.newId = st.latest;
+    // deep link for review and screenshots: #new=<doc id>&rung=<rung id>
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.has("new") && S.docs[+h.get("new")]) S.newId = +h.get("new");
+    if (h.has("rung") && S.rungs.some((r) => r.id === h.get("rung"))) S.rung = h.get("rung");
     if (S.newId !== null) S.webMode = defaultWebMode(S.newId);
     if (S.newId !== null) await loadRuns();
   } catch (e) { toast("Could not reach the server: " + e.message); }

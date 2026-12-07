@@ -139,9 +139,35 @@ def context(new_id):
     return new, recent, ids
 
 
+def for_display(res, new_id):
+    """A copy of a saved run with display-only extras; the saved run and what the model received are unchanged:
+    - code_changes[*].view: the changed sentences of each chunk (fedwatch/evidence.py)
+    - note.precedents[*].outcome_true: what the Committee did next, from the true rate path, meetings before the release
+    """
+    from fedwatch import evidence, report
+    out = dict(res)
+    if res.get("code_changes"):
+        out["code_changes"] = {i: dict(c, view=evidence.view(c.get("old") or "", c.get("new") or ""))
+                               for i, c in res["code_changes"].items()}
+    note = res.get("note") or {}
+    if note.get("precedents"):
+        if "true_path" not in STATE:
+            STATE["true_path"] = report.true_rate_path([d for d in STATE["docs"] if (d.date, d.doc_type) not in NOT_A_PRIOR])
+        released = rag.available(STATE["docs"][new_id])
+        precs = []
+        for p in note["precedents"]:
+            o = report.true_outcome(STATE["true_path"], p.get("date") or "", released)
+            precs.append(dict(p, outcome_true=o, outcome_true_text=report._true_outcome_text(o),
+                              outcome_saved_text=report._saved_if_different(p.get("outcome") or {}, o)))
+        out["note"] = dict(note, precedents=precs)
+    return out
+
+
 def latest_id():
     docs = STATE["docs"]
-    return max(range(len(docs)), key=lambda i: (rag.available(docs[i]), docs[i].doc_type == "statement")) if docs else None
+    # default selection: the latest FOMC statement (not the newest release of any type)
+    ids = [i for i, d in enumerate(docs) if d.doc_type == "statement" and (d.date, d.doc_type) not in NOT_A_PRIOR]
+    return max(ids or range(len(docs)), key=lambda i: rag.available(docs[i])) if docs else None
 
 
 def llm_kwargs():
@@ -223,10 +249,22 @@ class Handler(BaseHTTPRequestHandler):
                 new, recent, _ = context(new_id)
                 diff = compute_diff(new.text, recent[0].text) if recent else None
                 name = dict(LADDER).get(rung, rung).removeprefix("+ ")
-                pdf = report.build_pdf(new, dict(res, _released=rag.available(new)), name, STATE["settings"]["model"],
-                                       recent=[rag.available(r) for r in recent], rate_path=rag.rate_path(STATE["docs"]),
-                                       diff=diff, prior=recent[0] if recent else None)
-                fname = f"fedwatch_{rag.available(new)}_{new.doc_type}_{rung}.pdf"
+                args = dict(recent=[rag.available(r) for r in recent], rate_path=rag.rate_path(STATE["docs"]),
+                            diff=diff, prior=recent[0] if recent else None, recent_docs=recent,
+                            corpus=[d for d in STATE["docs"] if (d.date, d.doc_type) not in NOT_A_PRIOR])
+                base = f"fedwatch_{rag.available(new)}_{new.doc_type}_{rung}"
+                if q.get("fmt") == "md":
+                    md = report.build_markdown(new, dict(res, _released=rag.available(new)), name,
+                                               STATE["settings"]["model"], **args).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="{base}.md"')
+                    self.send_header("Content-Length", str(len(md)))
+                    self.end_headers()
+                    self.wfile.write(md)
+                    return
+                pdf = report.build_pdf(new, dict(res, _released=rag.available(new)), name, STATE["settings"]["model"], **args)
+                fname = f"{base}.pdf"
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
                 self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
@@ -237,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/runs":
                 new_id = int(q["new"])
                 _, recent, ids = context(new_id)
-                runs = {rung: res for (rung, n, _p), res in STATE["runs"].items() if n == new_id}
+                runs = {rung: for_display(res, new_id) for (rung, n, _p), res in STATE["runs"].items() if n == new_id}
                 return self._send(200, dict(runs=runs, recent=[doc_meta(i, STATE["docs"][i]) for i in ids]))
             return self._send(404, {"error": "not found"})
         except Exception as e:                              # noqa: BLE001
@@ -265,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         STATE["runs"][(rung, new_id, None)] = res
                         save_runs()
-                    out[rung] = res
+                    out[rung] = for_display(res, new_id)      # display copy; the saved run is unchanged
                 return self._send(200, out)
             return self._send(404, {"error": "not found"})
         except Exception as e:                              # noqa: BLE001
