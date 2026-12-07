@@ -1,0 +1,37 @@
+time,rung,pair,repeat,mode,error,truncated,tokens_in,tokens_out,seconds,cost_usd,real_shifts,found,found_rate,direction_rate,direction_right,direction_scored,verdict_label,verdict_agent,verdict_ok,noise,noise_rows,quotes_ok,quotes_total,parsed,escalated
+2026-12-02 22:54,v2,15,1,live,,False,2760,1394,11.1,0.0195,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,7,11,11,True,
+2026-12-02 22:54,v2,16,1,live,,False,1611,644,6.1,0.0097,1,1,1.0,1.0,1,1,No material change,Hawkish,False,0,0,5,5,True,
+2026-12-02 22:54,v2,17,1,live,,False,2246,1130,9.0,0.0158,2,2,1.0,1.0,2,2,Neutral,Dovish,False,1,2,10,10,True,
+2026-12-02 22:54,v2,18,1,live,,False,1738,901,7.6,0.0125,1,1,1.0,1.0,1,1,Dovish,Dovish,True,1,1,6,6,True,
+2026-12-02 22:54,v2,19,1,live,,False,2198,1237,9.6,0.0168,5,5,1.0,0.8,4,5,Dovish,Dovish,True,0,3,11,13,True,
+2026-12-02 22:54,v2,20,1,live,,False,2656,1505,11.4,0.0204,4,4,1.0,1.0,4,4,Dovish,Dovish,True,0,4,13,13,True,
+2026-12-02 22:54,v2,21,1,live,,False,2049,1355,10.3,0.0176,5,5,1.0,0.75,3,4,Neutral,Dovish,False,0,1,13,13,True,
+2026-12-02 22:55,v2,22,1,live,,False,1906,984,8.2,0.0137,3,3,1.0,1.0,3,3,Neutral,Hawkish,False,0,1,8,8,True,
+2026-12-02 22:55,v2,23,1,live,,False,2066,1616,11.3,0.0203,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,0,2,12,12,True,
+2026-12-02 22:55,v4,15,1,live,,False,5779,1681,15.0,0.0284,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,7,13,13,True,
+2026-12-02 22:55,v4,16,1,live,,False,2708,735,7.6,0.0128,1,1,1.0,0.0,0,1,No material change,Neutral,False,0,0,5,5,True,
+2026-12-02 22:55,v4,17,1,live,,False,5268,1240,11.2,0.0229,2,2,1.0,1.0,2,2,Neutral,Hawkish,False,2,2,10,10,True,
+2026-12-02 22:55,v4,18,1,live,,False,3679,1279,9.5,0.0201,1,1,1.0,1.0,1,1,Dovish,Dovish,True,1,1,6,6,True,
+2026-12-02 22:56,v4,19,1,live,,False,5203,1409,17.4,0.0245,5,5,1.0,0.8,4,5,Dovish,Dovish,True,0,3,12,12,True,
+2026-12-02 22:56,v4,20,1,live,,False,5743,1717,14.5,0.0287,4,4,1.0,1.0,4,4,Dovish,Dovish,True,0,4,15,15,True,
+2026-12-02 22:56,v4,21,1,live,,False,4931,1597,12.1,0.0258,5,5,1.0,0.8,4,5,Neutral,Neutral,True,0,1,14,14,True,
+2026-12-02 22:56,v4,22,1,live,,False,4429,1264,11.0,0.0215,3,3,1.0,0.667,2,3,Neutral,Hawkish,False,0,1,7,7,True,
+2026-12-02 22:57,v4,23,1,live,,False,4826,3059,22.5,0.0402,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,0,2,12,12,True,
+2026-12-02 22:57,v6,15,1,live,,False,6080,1379,11.4,0.026,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,7,10,10,True,False
+2026-12-02 22:57,v6,16,1,live,,False,3009,1369,12.1,0.0197,1,1,1.0,1.0,1,1,No material change,Hawkish,False,0,0,4,4,True,False
+2026-12-02 22:57,v6,17,1,live,,False,5569,1229,10.3,0.0234,2,2,1.0,1.0,2,2,Neutral,Hawkish,False,2,2,10,10,True,False
+2026-12-02 22:58,v6,18,1,live,,False,3980,1120,9.5,0.0192,1,1,1.0,1.0,1,1,Dovish,Dovish,True,0,1,6,6,True,False
+2026-12-02 22:58,v6,19,1,live,,False,5504,1390,11.6,0.0249,5,5,1.0,0.8,4,5,Dovish,Dovish,True,0,3,12,12,True,False
+2026-12-02 22:58,v6,20,1,live,,False,6044,1443,11.9,0.0265,4,4,1.0,1.0,3,3,Dovish,Dovish,True,0,4,11,11,True,False
+2026-12-02 22:58,v6,21,1,live,,False,5232,3143,23.9,0.0419,5,5,1.0,0.6,3,5,Neutral,Hawkish,False,0,1,14,14,True,False
+2026-12-02 22:59,v6,22,1,live,,False,4730,3292,25.4,0.0424,3,3,1.0,1.0,3,3,Neutral,Hawkish,False,0,1,9,9,True,False
+2026-12-02 22:59,v6,23,1,live,,False,5127,3965,29.2,0.0499,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,0,2,11,11,True,False
+2026-12-02 23:00,v6lite,15,1,live,,False,3061,2700,20.0,0.0331,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,7,10,10,True,False
+2026-12-02 23:00,v6lite,16,1,live,,False,1912,671,6.5,0.0105,1,1,1.0,1.0,1,1,No material change,Hawkish,False,0,0,5,5,True,False
+2026-12-02 23:00,v6lite,17,1,live,,False,2547,1103,9.0,0.0161,2,2,1.0,1.0,2,2,Neutral,Neutral,True,1,2,10,10,True,True
+2026-12-02 23:00,v6lite,18,1,live,,False,2039,1906,14.9,0.0231,1,1,1.0,1.0,1,1,Dovish,Dovish,True,1,1,6,6,True,False
+2026-12-02 23:00,v6lite,19,1,live,,False,2499,1214,9.1,0.0171,5,5,1.0,0.8,4,5,Dovish,Dovish,True,0,3,13,13,True,False
+2026-12-02 23:01,v6lite,20,1,live,,False,2957,3694,26.3,0.0429,4,4,1.0,1.0,4,4,Dovish,Dovish,True,0,4,13,13,True,False
+2026-12-02 23:01,v6lite,21,1,live,,False,2350,3345,24.9,0.0382,5,5,1.0,0.6,3,5,Neutral,Hawkish,False,0,1,13,13,True,False
+2026-12-02 23:01,v6lite,22,1,live,,False,2207,1025,9.0,0.0147,3,3,1.0,1.0,3,3,Neutral,Hawkish,False,0,1,7,7,True,False
+2026-12-02 23:01,v6lite,23,1,live,,False,2367,1424,10.7,0.019,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,0,2,12,12,True,False

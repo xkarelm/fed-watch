@@ -1,0 +1,120 @@
+time,rung,pair,repeat,mode,error,truncated,tokens_in,tokens_out,seconds,cost_usd,real_shifts,found,found_rate,direction_rate,direction_right,direction_scored,verdict_label,verdict_agent,verdict_ok,noise,noise_rows,quotes_ok,quotes_total,parsed,escalated
+2026-12-02 17:44,v0,1,1,live,,True,112,800,8.4,0.0082,3,0,0.0,,0,0,Dovish,,False,0,1,,,False,
+2026-12-02 17:45,v0,2,1,live,,True,112,800,7.3,0.0082,4,0,0.0,,0,0,Neutral,,False,0,2,,,False,
+2026-12-02 17:45,v0,3,1,live,,True,112,800,7.4,0.0082,2,0,0.0,,0,0,Neutral,,False,0,4,,,False,
+2026-12-02 17:45,v0,4,1,live,,True,112,800,7.3,0.0082,3,0,0.0,,0,0,Dovish,,False,0,1,,,False,
+2026-12-02 17:45,v0,5,1,live,,True,112,800,8.3,0.0082,6,0,0.0,,0,0,Dovish,,False,0,2,,,False,
+2026-12-02 17:45,v0,6,1,live,,True,112,800,7.8,0.0082,4,0,0.0,,0,0,Dovish,,False,0,4,,,False,
+2026-12-02 17:45,v0,7,1,live,,True,112,800,8.4,0.0082,4,0,0.0,,0,0,Neutral,,False,0,1,,,False,
+2026-12-02 17:45,v0,8,1,live,,False,112,729,8.3,0.0075,4,0,0.0,,0,0,Hawkish,,False,0,2,,,False,
+2026-12-02 17:45,v0,9,1,live,,False,112,711,8.0,0.0073,2,0,0.0,,0,0,Neutral,,False,0,4,,,False,
+2026-12-02 17:46,v0,10,1,live,,False,112,632,7.4,0.0065,3,0,0.0,,0,0,Hawkish,,False,0,3,,,False,
+2026-12-02 17:46,v0,11,1,live,,False,112,697,8.0,0.0072,1,0,0.0,,0,0,Hawkish,,False,0,0,,,False,
+2026-12-02 17:46,v0,12,1,live,,False,112,596,7.4,0.0062,2,0,0.0,,0,0,Hawkish,,False,0,1,,,False,
+2026-12-02 17:46,v0,13,1,live,,False,112,674,7.3,0.007,5,0,0.0,,0,0,Hawkish,,False,0,0,,,False,
+2026-12-02 17:46,v0,14,1,live,,False,112,665,9.2,0.0069,5,0,0.0,,0,0,Neutral,,False,0,0,,,False,
+2026-12-02 17:46,v0,X1,1,live,,True,112,800,8.0,0.0082,0,0,,,0,0,No material change,,False,0,1,,,False,
+2026-12-02 17:46,v0,X2,1,live,,True,112,800,9.2,0.0082,0,0,,,0,0,No material change,,False,0,1,,,False,
+2026-12-02 17:47,v0,X3,1,live,,True,112,800,7.9,0.0082,0,0,,,0,0,No material change,,False,0,2,,,False,
+2026-12-02 17:47,v1,1,1,live,,False,3378,1708,13.6,0.0238,3,3,1.0,1.0,3,3,Dovish,Dovish,True,1,1,12,12,True,
+2026-12-02 17:47,v1,2,1,live,,False,3385,1596,12.4,0.0227,4,4,1.0,1.0,4,4,Neutral,Neutral,True,1,2,14,14,True,
+2026-12-02 17:47,v1,3,1,live,,False,3315,1358,10.6,0.0202,2,2,1.0,0.0,0,2,Neutral,Dovish,False,1,4,10,10,True,
+2026-12-02 17:47,v1,4,1,live,,False,3342,1209,10.0,0.0188,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,1,10,11,True,
+2026-12-02 17:48,v1,5,1,live,,False,3282,1944,13.2,0.026,6,5,0.833,1.0,5,5,Dovish,Dovish,True,0,2,16,16,True,
+2026-12-02 17:48,v1,6,1,live,,False,3338,1707,12.2,0.0237,4,4,1.0,0.75,3,4,Dovish,Dovish,True,1,4,15,15,True,
+2026-12-02 17:48,v1,7,1,live,,False,3465,1601,13.3,0.0229,4,3,0.75,0.333,1,3,Neutral,Neutral,True,0,1,15,15,True,
+2026-12-02 17:48,v1,8,1,live,,False,3411,1914,20.7,0.026,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,0,2,16,16,True,
+2026-12-02 17:48,v1,9,1,live,,False,3368,1306,10.9,0.0198,2,1,0.5,1.0,1,1,Neutral,Neutral,True,1,4,8,10,True,
+2026-12-02 17:49,v1,10,1,live,,False,3325,2490,18.2,0.0316,3,3,1.0,1.0,3,3,Hawkish,Hawkish,True,0,3,11,11,True,
+2026-12-02 17:49,v1,11,1,live,,False,2921,2016,14.6,0.026,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,16,16,True,
+2026-12-02 17:49,v1,12,1,live,,False,2709,1243,10.4,0.0178,2,2,1.0,0.5,1,2,Hawkish,Hawkish,True,0,1,9,9,True,
+2026-12-02 17:49,v1,13,1,live,,False,2428,1908,13.3,0.0239,5,5,1.0,0.6,3,5,Hawkish,Hawkish,True,0,0,16,16,True,
+2026-12-02 17:50,v1,14,1,live,,False,2166,1349,10.3,0.0178,5,5,1.0,0.8,4,5,Neutral,Hawkish,False,0,0,11,11,True,
+2026-12-02 17:50,v1,X1,1,live,,False,3299,833,7.7,0.0149,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,
+2026-12-02 17:50,v1,X2,1,live,,False,3348,1608,13.8,0.0228,0,0,,,0,0,No material change,No material change,True,0,1,3,3,True,
+2026-12-02 17:50,v1,X3,1,live,,False,3433,1349,12.4,0.0204,0,0,,,0,0,No material change,No material change,True,0,2,3,3,True,
+2026-12-02 17:50,v2,1,1,live,,False,2049,1325,10.6,0.0173,3,3,1.0,0.333,1,3,Dovish,Dovish,True,1,1,10,10,True,
+2026-12-02 17:51,v2,2,1,live,,False,2127,1460,11.2,0.0189,4,4,1.0,1.0,4,4,Neutral,Neutral,True,1,2,14,14,True,
+2026-12-02 17:51,v2,3,1,live,,False,1878,1155,9.0,0.0153,2,2,1.0,0.0,0,2,Neutral,Dovish,False,1,4,11,11,True,
+2026-12-02 17:51,v2,4,1,live,,False,1978,1067,8.4,0.0146,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,1,9,9,True,
+2026-12-02 17:51,v2,5,1,live,,False,2453,1679,11.9,0.0217,6,6,1.0,0.833,5,6,Dovish,Dovish,True,0,2,17,17,True,
+2026-12-02 17:51,v2,6,1,live,,False,2462,1554,11.5,0.0205,4,4,1.0,0.667,2,3,Dovish,Dovish,True,1,4,15,15,True,
+2026-12-02 17:51,v2,7,1,live,,False,2248,1369,11.1,0.0182,4,4,1.0,0.667,2,3,Neutral,Neutral,True,0,1,11,11,True,
+2026-12-02 17:52,v2,8,1,live,,False,2290,1603,12.4,0.0206,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,1,2,14,14,True,
+2026-12-02 17:52,v2,9,1,live,,False,1880,2671,19.0,0.0305,2,2,1.0,1.0,2,2,Neutral,Hawkish,False,1,4,8,8,True,
+2026-12-02 17:52,v2,10,1,live,,False,2229,1489,10.6,0.0193,3,3,1.0,0.667,2,3,Hawkish,Hawkish,True,1,3,12,13,True,
+2026-12-02 17:53,v2,11,1,live,,False,2682,3727,26.1,0.0426,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,15,15,True,
+2026-12-02 17:53,v2,12,1,live,,False,1477,888,7.9,0.0118,2,2,1.0,0.5,1,2,Hawkish,Hawkish,True,0,1,7,7,True,
+2026-12-02 17:53,v2,13,1,live,,False,1839,1247,9.7,0.0161,5,5,1.0,1.0,3,3,Hawkish,Hawkish,True,0,0,11,11,True,
+2026-12-02 17:53,v2,14,1,live,,False,1731,1354,10.3,0.017,5,5,1.0,1.0,4,4,Neutral,Dovish,False,0,0,11,11,True,
+2026-12-02 17:53,v2,X1,1,live,,False,1534,599,6.0,0.0091,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,
+2026-12-02 17:53,v2,X2,1,live,,False,1514,627,6.2,0.0093,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,
+2026-12-02 17:53,v2,X3,1,live,,False,1669,1497,12.3,0.0183,0,0,,,0,0,No material change,No material change,True,0,2,4,4,True,
+2026-12-02 17:54,v3,1,1,live,,False,2792,1372,20.1,0.0193,3,3,1.0,0.333,1,3,Dovish,Dovish,True,1,1,10,10,True,
+2026-12-02 17:54,v3,2,1,live,,False,4122,1673,22.2,0.025,4,4,1.0,0.5,2,4,Neutral,Dovish,False,1,2,14,14,True,
+2026-12-02 17:54,v3,3,1,live,,False,4006,1333,22.2,0.0213,2,2,1.0,0.0,0,2,Neutral,Dovish,False,1,4,11,11,True,
+2026-12-02 17:55,v3,4,1,live,,False,3676,1315,20.0,0.0205,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,1,9,9,True,
+2026-12-02 17:55,v3,5,1,live,,False,4061,1876,20.2,0.0269,6,6,1.0,0.833,5,6,Dovish,Dovish,True,0,2,17,17,True,
+2026-12-02 17:56,v3,6,1,live,,False,4558,1756,22.7,0.0267,4,4,1.0,0.75,3,4,Dovish,Neutral,False,1,4,15,15,True,
+2026-12-02 17:56,v3,7,1,live,,False,4137,1430,19.0,0.0226,4,4,1.0,0.333,1,3,Neutral,Dovish,False,0,1,9,10,True,
+2026-12-02 17:56,v3,8,1,live,,False,3396,1690,24.1,0.0237,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,1,2,14,14,True,
+2026-12-02 17:57,v3,9,1,live,,False,3027,2886,29.5,0.0349,2,2,1.0,1.0,2,2,Neutral,Hawkish,False,1,4,8,8,True,
+2026-12-02 17:57,v3,10,1,live,,False,5139,2910,30.1,0.0394,3,3,1.0,1.0,3,3,Hawkish,Hawkish,True,0,3,11,11,True,
+2026-12-02 17:58,v3,11,1,live,,False,6462,4945,46.5,0.0624,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,15,15,True,
+2026-12-02 17:59,v3,12,1,live,,False,3963,2433,30.3,0.0323,2,2,1.0,0.5,1,2,Hawkish,Hawkish,True,0,1,7,7,True,
+2026-12-02 17:59,v3,13,1,live,,False,3726,1609,21.8,0.0235,5,5,1.0,0.667,2,3,Hawkish,Hawkish,True,0,0,11,11,True,
+2026-12-02 17:59,v3,14,1,live,,False,4451,1551,21.3,0.0244,5,5,1.0,0.8,4,5,Neutral,Hawkish,False,0,0,12,12,True,
+2026-12-02 18:00,v3,X1,1,live,,False,3029,905,16.8,0.0151,0,0,,,0,0,No material change,No material change,True,0,1,4,4,True,
+2026-12-02 18:00,v3,X2,1,live,,False,2498,2059,31.3,0.0256,0,0,,,0,0,No material change,No material change,True,0,1,4,4,True,
+2026-12-02 18:00,v3,X3,1,live,,False,4190,2048,26.7,0.0289,0,0,,,0,0,No material change,No material change,True,0,2,2,4,True,
+2026-12-02 18:01,v4,1,1,live,,False,5349,1557,14.4,0.0263,3,3,1.0,0.667,2,3,Dovish,Neutral,False,1,1,10,10,True,
+2026-12-02 18:01,v4,2,1,live,,False,5456,1647,13.4,0.0274,4,4,1.0,0.25,1,4,Neutral,Dovish,False,1,2,14,14,True,
+2026-12-02 18:01,v4,3,1,live,,False,4655,1361,14.4,0.0229,2,2,1.0,0.0,0,2,Neutral,Dovish,False,1,4,11,11,True,
+2026-12-02 18:01,v4,4,1,live,,False,4813,1289,10.6,0.0225,3,3,1.0,0.667,2,3,Dovish,Dovish,True,0,1,9,9,True,
+2026-12-02 18:02,v4,5,1,live,,False,5409,1961,14.5,0.0304,6,6,1.0,0.833,5,6,Dovish,Dovish,True,0,2,17,17,True,
+2026-12-02 18:02,v4,6,1,live,,False,5746,4007,27.8,0.0516,4,4,1.0,0.5,2,4,Dovish,Dovish,True,1,4,15,15,True,
+2026-12-02 18:03,v4,7,1,live,,False,5261,4257,32.3,0.0531,4,4,1.0,0.75,3,4,Neutral,Neutral,True,0,1,11,11,True,
+2026-12-02 18:03,v4,8,1,live,,False,5191,3562,25.0,0.046,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,1,2,14,14,True,
+2026-12-02 18:03,v4,9,1,live,,False,4802,3057,22.7,0.0402,2,2,1.0,1.0,2,2,Neutral,Neutral,True,1,4,8,8,True,
+2026-12-02 18:04,v4,10,1,live,,False,5934,3970,30.6,0.0516,3,3,1.0,1.0,3,3,Hawkish,Hawkish,True,0,3,11,11,True,
+2026-12-02 18:05,v4,11,1,live,,False,3764,6908,48.9,0.0766,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,13,13,True,
+2026-12-02 18:05,v4,12,1,live,,False,3488,1109,10.2,0.0181,2,2,1.0,0.5,1,2,Hawkish,Hawkish,True,0,1,7,7,True,
+2026-12-02 18:05,v4,13,1,live,,False,4564,4246,32.4,0.0516,5,5,1.0,0.6,3,5,Hawkish,Hawkish,True,0,0,12,12,True,
+2026-12-02 18:06,v4,14,1,live,,False,4414,4067,31.0,0.0495,5,5,1.0,1.0,4,4,Neutral,Neutral,True,0,0,11,11,True,
+2026-12-02 18:06,v4,X1,1,live,,False,2405,668,6.6,0.0115,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,
+2026-12-02 18:06,v4,X2,1,live,,False,2370,719,7.8,0.0119,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,
+2026-12-02 18:06,v4,X3,1,live,,False,3055,1820,15.5,0.0243,0,0,,,0,0,No material change,No material change,True,0,2,5,5,True,
+2026-12-02 18:22,v6,1,1,live,,False,5650,2868,23.7,0.04,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,1,7,7,True,False
+2026-12-02 18:22,v6,2,1,live,,False,5757,3544,25.9,0.047,4,4,1.0,1.0,4,4,Neutral,Neutral,True,1,2,14,14,True,True
+2026-12-02 18:22,v6,3,1,live,,False,4956,1254,10.6,0.0225,2,2,1.0,1.0,2,2,Neutral,Neutral,True,1,4,11,11,True,True
+2026-12-02 18:23,v6,4,1,live,,False,5114,1198,10.2,0.0222,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,1,8,8,True,True
+2026-12-02 18:23,v6,5,1,live,,False,5710,2007,14.8,0.0315,6,6,1.0,0.667,4,6,Dovish,Dovish,True,0,2,17,17,True,False
+2026-12-02 18:23,v6,6,1,live,,False,6047,4146,30.0,0.0536,4,4,1.0,0.75,3,4,Dovish,Dovish,True,3,4,14,14,True,False
+2026-12-02 18:24,v6,7,1,live,,False,5562,3733,27.6,0.0485,4,4,1.0,0.75,3,4,Neutral,Neutral,True,0,1,10,10,True,True
+2026-12-02 18:24,v6,8,1,live,,False,5492,3739,27.6,0.0484,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,1,2,14,14,True,False
+2026-12-02 18:25,v6,9,1,live,,False,5103,3144,24.9,0.0416,2,2,1.0,1.0,1,1,Neutral,Neutral,True,1,4,8,8,True,True
+2026-12-02 18:25,v6,10,1,live,,False,6235,3513,25.2,0.0476,3,3,1.0,1.0,3,3,Hawkish,Hawkish,True,0,3,11,11,True,False
+2026-12-02 18:26,v6,11,1,live,,False,4065,5626,39.4,0.0644,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,13,13,True,False
+2026-12-02 18:26,v6,12,1,live,,False,3789,2492,20.4,0.0325,2,2,1.0,1.0,2,2,Hawkish,Hawkish,True,0,1,8,8,True,False
+2026-12-02 18:26,v6,13,1,live,,False,4865,3415,24.7,0.0439,5,5,1.0,0.8,4,5,Hawkish,Hawkish,True,0,0,12,12,True,False
+2026-12-02 18:27,v6,14,1,live,,False,4715,3496,26.5,0.0444,5,5,1.0,1.0,5,5,Neutral,Neutral,True,0,0,12,12,True,True
+2026-12-02 18:27,v6,X1,1,live,,False,2706,430,4.7,0.0097,0,0,,,0,0,No material change,No material change,True,0,1,3,3,True,False
+2026-12-02 18:27,v6,X2,1,live,,False,2671,567,5.2,0.011,0,0,,,0,0,No material change,No material change,True,0,1,3,3,True,False
+2026-12-02 18:27,v6,X3,1,live,,False,3356,1281,11.3,0.0195,0,0,,,0,0,No material change,No material change,True,0,2,4,4,True,False
+2026-12-02 18:28,v6lite,1,1,live,,False,2350,2960,20.8,0.0343,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,1,10,10,True,False
+2026-12-02 18:28,v6lite,2,1,live,,False,2428,3340,23.9,0.0383,4,4,1.0,1.0,4,4,Neutral,Neutral,True,1,2,14,14,True,True
+2026-12-02 18:28,v6lite,3,1,live,,False,2179,2202,16.8,0.0264,2,2,1.0,1.0,2,2,Neutral,Neutral,True,1,4,11,11,True,True
+2026-12-02 18:28,v6lite,4,1,live,,False,2279,1100,9.3,0.0156,3,3,1.0,1.0,3,3,Dovish,Dovish,True,0,1,10,10,True,False
+2026-12-02 18:29,v6lite,5,1,live,,False,2754,1516,11.5,0.0207,6,6,1.0,0.833,5,6,Dovish,Dovish,True,0,2,17,17,True,False
+2026-12-02 18:29,v6lite,6,1,live,,False,2763,3495,26.4,0.0405,4,4,1.0,1.0,4,4,Dovish,Dovish,True,0,4,13,13,True,False
+2026-12-02 18:29,v6lite,7,1,live,,False,2549,3228,24.8,0.0374,4,4,1.0,0.75,3,4,Neutral,Neutral,True,0,1,12,12,True,True
+2026-12-02 18:30,v6lite,8,1,live,,False,2591,3758,27.3,0.0428,4,4,1.0,1.0,4,4,Hawkish,Hawkish,True,1,2,13,13,True,False
+2026-12-02 18:30,v6lite,9,1,live,,False,2181,2516,19.2,0.0295,2,2,1.0,1.0,1,1,Neutral,Neutral,True,1,4,8,8,True,True
+2026-12-02 18:31,v6lite,10,1,live,,False,2530,2738,20.3,0.0324,3,3,1.0,1.0,3,3,Hawkish,Hawkish,True,0,3,11,11,True,False
+2026-12-02 18:31,v6lite,11,1,live,,False,2983,4496,32.5,0.0509,1,1,1.0,1.0,1,1,Hawkish,Hawkish,True,0,0,14,14,True,False
+2026-12-02 18:31,v6lite,12,1,live,,False,1778,899,8.0,0.0125,2,2,1.0,1.0,2,2,Hawkish,Hawkish,True,0,1,7,7,True,False
+2026-12-02 18:31,v6lite,13,1,live,,False,2140,1368,10.6,0.018,5,5,1.0,0.8,4,5,Hawkish,Hawkish,True,0,0,12,12,True,False
+2026-12-02 18:32,v6lite,14,1,live,,False,2032,2888,20.6,0.0329,5,5,1.0,1.0,5,5,Neutral,Neutral,True,0,0,11,11,True,True
+2026-12-02 18:32,v6lite,X1,1,live,,False,1835,468,4.6,0.0083,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,False
+2026-12-02 18:32,v6lite,X2,1,live,,False,1815,431,4.6,0.0079,0,0,,,0,0,No material change,No material change,True,0,1,5,5,True,False
+2026-12-02 18:32,v6lite,X3,1,live,,False,1970,400,5.6,0.0079,0,0,,,0,0,No material change,No material change,True,0,2,5,5,True,False
