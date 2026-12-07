@@ -562,7 +562,7 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, **llm_kwargs) -> RunR
     passages = sorted(passages, key=lambda h: -h["score"])[:8]
     for n, h in enumerate(passages, 1):
         h["n"] = n
-        h["outcome"] = rag.outcome_after(idx.path, h["avail"])
+        h["outcome"] = rag.outcome_after(idx.path, h["date"], released=cutoff)   # meetings before this release only
     t_search = _time.time() - t0
 
     blocks = "\n\n".join(_passage_block(h["n"], h, h["outcome"]) for h in passages)

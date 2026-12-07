@@ -41,7 +41,10 @@ def available(d) -> str:
 
 # ------------------------------------------------------------------ policy-rate path
 _NUM = r"(\d+-\d/\d|\d/\d|\d+(?:\.\d+)?)"
-_RANGE = re.compile(r"target range for the federal funds rate (?:at|to) " + _NUM + r" (?:percent )?to " + _NUM + r" percent", re.I)
+# Every way a meeting statement states the range: "at X to Y", "to X to Y", "by 1/4 percentage point(,) to X to Y",
+# "target range of X to Y" (non-breaking hyphens are normalised first).
+_RANGE = re.compile(r"target range (?:for the federal funds rate )?[^.]{0,70}?\b(?:at|to|of),? " + _NUM
+                    + r" (?:percent )?to " + _NUM + r" percent", re.I)
 
 
 def _val(s: str) -> float:
@@ -56,14 +59,21 @@ def _val(s: str) -> float:
 
 
 def rate_path(docs):
-    """[(date, upper bound of the target range)] from every statement that states the range."""
-    path = []
-    for d in docs:
-        if d.doc_type != "statement":
+    """[(meeting date, upper bound of the target range)] from every FOMC meeting statement.
+    Holds that do not restate the range (2014-15) carry the previous level forward; statements that are not meeting
+    statements (implementation notes, facility or framework announcements) are skipped."""
+    path, last = [], None
+    for d in sorted((d for d in docs if d.doc_type == "statement"), key=lambda d: d.date):
+        t = re.sub(r"\s+", " ", d.text).replace("\u2011", "-").replace("\u2010", "-")
+        if "issues FOMC statement" not in t[:300]:
             continue
-        m = _RANGE.search(d.text.replace("\n", " "))
+        m = _RANGE.search(t)
         if m:
-            path.append((d.date, _val(m.group(2))))
+            last = _val(m.group(2))
+        elif "target range" not in t:
+            continue
+        if last is not None:
+            path.append((d.date, last))
     return sorted(set(path))
 
 
@@ -71,18 +81,18 @@ def _move(bp: int) -> str:
     return "hold" if bp == 0 else (f"+{bp} bp" if bp > 0 else f"{bp} bp")
 
 
-def outcome_after(path, when: str, n: int = 3) -> dict:
-    """What the Committee did at the next n meetings after `when` (a date string)."""
-    later = [(d, u) for d, u in path if d > when]
-    before = [(d, u) for d, u in path if d <= when]
-    if not later or not before:
+def outcome_after(path, when: str, released: str = None, n: int = 3) -> dict:
+    """What the Committee did at the next n meetings after `when` (a date string), counting only meetings held before
+    `released` (the release being analysed). {} when the level at `when` is unknown or no such meeting exists.
+    Used by v4/v5 (what the model is told), the app and the brief: one function for all three."""
+    before = [u for d, u in path if d <= when]
+    later = [(d, u) for d, u in path if d > when and (released is None or d < released)][:n]
+    if not before or not later:
         return {}
-    base = before[-1][1]
-    nxt = later[0]
-    first = int(round((nxt[1] - base) * 100))
-    horizon = later[:n]
-    total = int(round((horizon[-1][1] - base) * 100))
-    return dict(next_date=nxt[0], next=_move(first), over=len(horizon), total=_move(total))
+    levels = [before[-1]] + [u for _, u in later]
+    steps = [dict(date=d, move=_move(int(round((u - levels[k]) * 100)))) for k, (d, u) in enumerate(later)]
+    return dict(next_date=later[0][0], next=steps[0]["move"], over=len(later),
+                total=_move(int(round((later[-1][1] - before[-1]) * 100))), steps=steps)
 
 
 # ------------------------------------------------------------------ index
