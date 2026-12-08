@@ -450,26 +450,42 @@ function noteHtml(n, bad, run) {
     ${S.rung === "v0" && n.limits ? `<p class="caveat">${esc(n.limits)}</p>` : ""}
     <div class="chips">${checkChips(run)}</div></section>`;
 
-  // 2. what changed: one row per policy change, the changed words only; details on click
+  // 2. what changed: one row per policy change, the changed words only; details on click.
+  // Minutes and press conferences (extra.vs from fedwatch/report.py): first what is new since this meeting's statement,
+  // then what the statement already said (collapsed), then the comparison with the previous release of the same type.
   if (key.length || routine.length) {
     const prev = S.recent[0];
     const since = prev ? ` since the ${fmtShort(prev.released)} ${TYPE_NOUN[prev.type] || prev.type}` : "";
-    h += `<div class="sec"><h2>What changed${esc(since)}</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
     const hist = extra.history || [];
-    key.forEach((c, k) => {
+    const vs = extra.vs;
+    const sig = (k) => extra.signals && extra.signals[k] ? `<span class="sig">${esc(extra.signals[k])}</span>` : "";
+    const crow = (c, k) => {
       const pairs = pairsOf(c, code);
       const hh = hist.find((x) => x.topic === c.topic);
-      h += `<details class="crow"><summary><div class="crow-h">
+      return `<details class="crow"><summary><div class="crow-h">
           <span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span>
           <span class="ct">${esc(c.topic || "")}</span>
-          <span class="cw">${extra.words && extra.words[k] ? segsHtml(extra.words[k]) : changedWords(pairs.map(([o, nw]) => [o || "", nw || ""]))}</span><i class="chev"></i></div></summary>
+          <span class="cw">${extra.words && extra.words[k] ? segsHtml(extra.words[k]) : changedWords(pairs.map(([o, nw]) => [o || "", nw || ""]))}${sig(k)}</span><i class="chev"></i></div></summary>
         <div class="cbody">
           ${c.why ? `<p class="sh-what">${esc(c.why)}</p>` : ""}
           ${histBadges(c.history) ? `<div class="sh-badges">${histBadges(c.history)}</div>` : ""}
           ${wordingRows(c, code, flag)}
           ${historyHtml(hh)}
         </div></details>`;
-    });
+    };
+    if (vs) {
+      const fresh = key.map((c, k) => [c, k]).filter(([, k]) => vs.new.includes(k + 1));
+      h += `<div class="sec"><h2>${esc(vs.new_title)}</h2><span class="n">${plural(fresh.length, "policy change")}</span></div>
+        <div class="rows">${fresh.length ? fresh.map(([c, k]) => crow(c, k)).join("") : '<p class="nil">No policy change beyond the statement.</p>'}</div>`;
+      if (vs.known.length) {
+        h += `<div class="folds">` + fold(vs.known_title, vs.known.length, "", `<p class="nil">Matched by code to a sentence of the statement.</p>` +
+          vs.known.map((x) => { const c = key[x.n - 1] || {};
+            return `<div class="said"><div class="said-h"><span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span> ${esc(c.topic || "")}</div>
+              <div class="said-q"><div class="q">“${esc(x.sentence)}”</div></div></div>`; }).join(""), "known") + `</div>`;
+      }
+    }
+    h += `<div class="sec"><h2>${vs ? esc(vs.diff_title) : "What changed" + esc(since)}</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
+    key.forEach((c, k) => { h += crow(c, k); });
     h += `</div>`;
     if (routine.length) {
       const k = routine.flatMap((c) => idsOf(c.id)).length || routine.length;

@@ -368,6 +368,43 @@ MATCH_COVER = 1 / 3     #     distinctive words (BM25 scores grow with query len
 NO_MATCH = "No close match in the other releases."
 
 
+def _vs_statement(rows, anchor, new, prior_released):
+    """Display only. Minutes and press conferences are read against this meeting's statement, which the market
+    already knows: the policy changes split into new (no sentence of the statement matched by code, _anchor) and
+    already known (matched), then the full comparison with the previous release of the same type. None for statements."""
+    if new.doc_type not in ("minutes", "presser") or not anchor:
+        return None
+    hit = {it["n"]: it for it in anchor["items"]}
+    main = [r for r in rows if not r["housekeeping"]]
+    same = anchor["title"].startswith("This meeting")
+    noun = TYPE_NOUN.get(new.doc_type, new.doc_type)
+    these = "these minutes" if new.doc_type == "minutes" else "this press conference"
+    which = "this meeting\u2019s" if same else "the latest"
+    return dict(
+        new_title=f"What\u2019s new since {which} statement ({_short_date(anchor['date'])})",
+        known_title="Already known from the statement",
+        diff_title=(f"How {these} changed vs the {_short_date(prior_released)} {noun}" if prior_released
+                    else f"How {these} changed"),
+        new=[r["n"] for r in main if not (hit.get(r["n"]) or {}).get("sentence")],
+        known=[dict(n=r["n"], sentence=hit[r["n"]]["sentence"]) for r in main if (hit.get(r["n"]) or {}).get("sentence")])
+
+
+def _signalled(rows, said, said_docs, new):
+    """Display only. Statements: r["signal"] = "Signalled in the Oct 7 minutes" when the recent-context match
+    (_other_releases, weak matches already hidden) found a passage for the change in the latest minutes, else
+    "Not signalled in the Oct 7 minutes". Nothing when there is no minutes in the recent context."""
+    if new.doc_type != "statement":
+        return
+    mins = next((d for d in said_docs if d.doc_type == "minutes"), None)
+    if mins is None:
+        return
+    when = _short_date(_avail(mins))
+    found = {it["n"] for it in said for h in it["hits"] if h["type"] == TYPE_TITLE["minutes"]}
+    for r in rows:
+        if not r["housekeeping"]:
+            r["signal"] = f"{'Signalled' if r['n'] in found else 'Not signalled'} in the {when} minutes"
+
+
 def _other_releases(rows, diff, new, corpus, skip=None):
     """For each material change: the top 1-2 passages in the latest release of each other type (BM25, code only).
     Returns (items, searched documents). Nothing here calls a model."""
@@ -519,6 +556,8 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
     said, said_docs = _other_releases(rows, diff, new, corpus, skip=anchor["doc"] if anchor else None)
     if anchor:
         anchor = {k: v for k, v in anchor.items() if k != "doc"}
+    vs = _vs_statement(rows, anchor, new, recent[0] if recent else prior_date)
+    _signalled(rows, said, said_docs, new)
 
     esc = note.get("escalation") or run.get("escalation") or {}
     reasons = list(esc.get("reasons") or [])
@@ -593,7 +632,7 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
         ctx_lead=(f"Sent to the model ({'whole documents' if rung == 'v1' else 'top 2 passages per change'}); matches below found by code."
                   if rung not in ("", "v0") else "Retrieved by code; not used for the call."),
         cited=[c for c in (note.get("recent") or []) if isinstance(c, dict)] if rung not in ("", "v0") else [],
-        bottom=bottom, rows=rows, said=said, anchor=anchor, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
+        bottom=bottom, rows=rows, said=said, anchor=anchor, vs=vs, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
                                                                     _avail(d)) for d in said_docs],
         history=_wording_history(material, code, new, recent_docs),
         precedents=precedents, context=context, checks=checks, chips=chips,
@@ -700,9 +739,26 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
     # 2. what changed: tag, title, only the changed words
     main = [r for r in B["rows"] if not r["housekeeping"]]
     routine = [r for r in B["rows"] if r["housekeeping"]]
+    vs = B.get("vs")
+    sig = lambda r: f"<br>*{r['signal']}*" if r.get("signal") else ""
+    if vs and B["rows"]:
+        by_n = {r["n"]: r for r in main}
+        L += [f"## {vs['new_title']}", ""]
+        if vs["new"]:
+            L += ["| Tag | Change | Changed words |", "|---|---|---|"]
+            L += [f"| {by_n[k]['tag'].capitalize()} | {_md(by_n[k]['topic'])} | {_md_words(by_n[k]['words'])} |" for k in vs["new"]]
+        else:
+            L.append("*No policy change beyond the statement.*")
+        L.append("")
+        if vs["known"]:
+            L += [f"## {vs['known_title']}", "", "| Tag | Change | In the statement |", "|---|---|---|"]
+            L += [f"| {by_n[x['n']]['tag'].capitalize()} | {_md(by_n[x['n']]['topic'])} | “{_md(x['sentence'])}” |"
+                  for x in vs["known"]]
+            L.append("")
     if B["rows"]:
-        L += [" ".join(x for x in ("## What changed", B["since"], "(v2)" if B["has_code"] else "") if x), "", "| Tag | Change | Changed words |", "|---|---|---|"]
-        L += [f"| {r['tag'].capitalize()} | {_md(r['topic'])} | {_md_words(r['words'])} |" for r in main]
+        head = f"## {vs['diff_title']}" if vs else " ".join(x for x in ("## What changed", B["since"]) if x)
+        L += [head + (" (v2)" if B["has_code"] else ""), "", "| Tag | Change | Changed words |", "|---|---|---|"]
+        L += [f"| {r['tag'].capitalize()} | {_md(r['topic'])} | {_md_words(r['words'])}{sig(r)} |" for r in main]
         L.append("")
         if routine:
             L += [f"*+ {_n_edits(routine)} routine edit{'s' if _n_edits(routine) != 1 else ''} ({', '.join(r['topic'] for r in routine)})"
@@ -991,11 +1047,27 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
     # 2. what changed: one row per policy change, only the words that changed
     main = [r for r in B["rows"] if not r["housekeeping"]]
     routine = [r for r in B["rows"] if r["housekeeping"]]
+    vs = B.get("vs")
+    sig = lambda r: f'<br/><font color="#737373">{e(r["signal"])}</font>' if r.get("signal") else ""
+    if vs and B["rows"]:
+        by_n = {r["n"]: r for r in main}
+        cw = [0.85 * inch, 2.15 * inch]
+        story.append(section(vs["new_title"]))
+        if vs["new"]:
+            story.append(grid([[P(tag_html(by_n[k]["tag"]), S["body"]), P(f"<b>{e(by_n[k]['topic'])}</b>", S["body"]),
+                                P(words_html(by_n[k]["words"]), S["body"])] for k in vs["new"]], cw + [W - sum(cw)], header=False))
+        else:
+            story.append(P("No policy change beyond the statement.", S["intro"]))
+        if vs["known"]:
+            story.append(section(vs["known_title"]))
+            story.append(grid([[P(tag_html(by_n[x["n"]]["tag"]), S["body"]), P(f"<b>{e(by_n[x['n']]['topic'])}</b>", S["body"]),
+                                P(f"<i>“{e(x['sentence'])}”</i>", S["body"])] for x in vs["known"]], cw + [W - sum(cw)], header=False))
     if B["rows"]:
-        story.append(section(" ".join(x for x in ("What changed", B["since"]) if x), "v2" if B["has_code"] else ""))
+        story.append(section(vs["diff_title"] if vs else " ".join(x for x in ("What changed", B["since"]) if x),
+                             "v2" if B["has_code"] else ""))
         if main:
             cw = [0.85 * inch, 2.15 * inch]
-            data = [[P(tag_html(r["tag"]), S["body"]), P(f"<b>{e(r['topic'])}</b>", S["body"]), P(words_html(r["words"]), S["body"])]
+            data = [[P(tag_html(r["tag"]), S["body"]), P(f"<b>{e(r['topic'])}</b>", S["body"]), P(words_html(r["words"]) + sig(r), S["body"])]
                     for r in main]
             story.append(grid(data, cw + [W - sum(cw)], header=False))
         note = []

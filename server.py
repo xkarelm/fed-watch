@@ -190,7 +190,8 @@ def for_display(res, new_id):
             B = report.brief(new, dict(res, _released=rag.available(new)), "", STATE["settings"]["model"], **args)
             out["brief"] = dict(said=B["said"], said_docs=B["said_docs"], said_note=B["said_note"], anchor=B["anchor"],
                                 history=[dict(h, versions=[list(v) for v in h["versions"]]) for h in B["history"]],
-                                words=[r["words"] for r in B["rows"] if not r["housekeeping"]], no_match=report.NO_MATCH,
+                                words=[r["words"] for r in B["rows"] if not r["housekeeping"]], no_match=report.NO_MATCH, vs=B["vs"],
+                                signals=[r.get("signal", "") for r in B["rows"] if not r["housekeeping"]],
                                 cost=B["cost"])
             BRIEF_CACHE[key] = out["brief"]
         except Exception:                               # noqa: BLE001  display extras only
