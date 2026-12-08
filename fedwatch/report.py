@@ -25,6 +25,7 @@ TYPE_TITLE = {"statement": "FOMC statement", "minutes": "FOMC minutes", "presser
               "speech": "Speech"}
 RUNG_LABEL = {"v0": "v0: model only", "v1": "v1: + documents", "v2": "v2: + code diff", "v3": "v3: + web search",
               "v4": "v4: + RAG (Fed archive)", "v5": "v5: v4 + self-check", "v5lite": "v5-lite: v2 + self-check"}
+TYPE_NOUN = {"statement": "statement", "minutes": "minutes", "presser": "press conference", "speech": "speech"}
 TAGS = ("HAWKISH", "DOVISH", "NEUTRAL")
 DRAFT = "Draft for analyst review"
 
@@ -36,6 +37,24 @@ def _long(d) -> str:
         return f"{x:%b} {x.day}, {x.year}"
     except (ValueError, TypeError):
         return str(d or "")
+
+
+def _short_date(d) -> str:
+    try:
+        x = date.fromisoformat(str(d))
+        return f"{x:%b} {x.day}"
+    except (ValueError, TypeError):
+        return str(d or "")
+
+
+ROUTINE = re.compile(r"\b(date|dates|attend|attendance|attendees|footnote|routine|format|formatting|boilerplate|typo|effective)\b",
+                     re.I)
+
+
+def _material(c) -> bool:
+    """Same rule as the app (web/app.js isMaterial): the model's flag, else a routine topic is housekeeping."""
+    m = c.get("material")
+    return m if isinstance(m, bool) else not ROUTINE.search(str(c.get("topic") or ""))
 
 
 def _ids(s) -> list:
@@ -81,31 +100,42 @@ def _words(s: str, n: int) -> str:
     return " ".join(w) if len(w) <= n else " ".join(w[:n]) + " \u2026"
 
 
+MAXW = 8
+
+
 def _segments(pairs) -> list:
-    """Only the words that changed, per edit: [(kind, removed, added)], kind in sub / add / del / new / removed / reworded.
-    E.g. ("sub", "solid", "strong") for "solid -> strong". Display only."""
-    segs = []
+    """The changed words of each edit, both sides, at most MAXW words a side: [(removed, added, context word after)],
+    e.g. ("solid", "strong", "") or ("most", "almost all", "participants"). The last item may be ("+N", ...) for edits
+    not shown. Display only."""
+    segs, more = [], 0
     for p in pairs:
-        a = " ".join(w for w in (p.get("old") or "").split() if w != "\u2026")
-        b = " ".join(w for w in (p.get("new") or "").split() if w != "\u2026")
-        if not a and not b:
-            continue
+        a = [w for w in (p.get("old") or "").split() if w != "\u2026"]
+        b = [w for w in (p.get("new") or "").split() if w != "\u2026"]
         if not a or not b:
-            segs.append(("new", "", _words(b, 9)) if b else ("removed", _words(a, 9), ""))
+            if a or b:
+                segs.append((_words(" ".join(a), MAXW), _words(" ".join(b), MAXW), ""))
             continue
-        ops = _word_ops(a, b)
-        if ops is None:
-            segs.append(("reworded", "", _words(b, 9)))
+        i = 0
+        while i < len(a) and i < len(b) and a[i] == b[i]:
+            i += 1
+        j = 0
+        while j < len(a) - i and j < len(b) - i and a[-1 - j] == b[-1 - j]:
+            j += 1
+        D, I = a[i:len(a) - j], b[i:len(b) - j]
+        if len(D) <= MAXW and len(I) <= MAXW:                       # one small span
+            segs.append((" ".join(D), " ".join(I), ""))
             continue
-        d, i = [], []
-        for k, w in ops + [("equal", "")]:
-            if k == "equal":
-                if d or i:
-                    segs.append(("sub" if d and i else "add" if i else "del", _words(" ".join(d), 6), _words(" ".join(i), 6)))
-                d, i = [], []
-            else:
-                (d if k == "del" else i).append(w)
-    return segs
+        sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        ops = sm.get_opcodes()
+        edits = [(a[i1:i2], b[j1:j2], a[i2] if k + 1 < len(ops) and ops[k + 1][0] == "equal" else "")
+                 for k, (t, i1, i2, j1, j2) in enumerate(ops) if t != "equal"]
+        if sm.ratio() >= 0.4:                                        # a few word edits
+            segs += [(_words(" ".join(d), MAXW), _words(" ".join(n), MAXW), "") for d, n, _ in edits]
+        else:                                                        # reworded: the first edit, both sides
+            d, n, ctx = edits[0]
+            segs.append((_words(" ".join(d), MAXW), _words(" ".join(n), MAXW), ctx))
+            more += len(edits) - 1
+    return segs + ([(None, str(more), "")] if more else [])
 
 
 def _cost(run) -> float:
@@ -276,8 +306,8 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
     prior_date = prior.date if prior is not None else (recent[0] if recent else None)
     code = run.get("code_changes") or {}
     changes = note.get("changes") or []
-    material = [c for c in changes if c.get("material") is not False]
-    housekeeping = [c for c in changes if c.get("material") is False]
+    material = [c for c in changes if _material(c)]
+    housekeeping = [c for c in changes if not _material(c)]
     bad = {canon(b) for b in ((run.get("quotes") or {}).get("bad") or [])}
 
     def pairs(c):
@@ -361,6 +391,9 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
 
     return dict(
         kind=kind, released=released, meeting=new.date, prior=prior_date, rung=rung,
+        prior_released=(recent[0] if recent else prior_date),
+        since=(f"since the {_short_date(recent[0] if recent else prior_date)} {TYPE_NOUN.get(new.doc_type, new.doc_type)}"
+               if (recent or prior_date) else ""),
         rung_label=RUNG_LABEL.get(rung, f"{rung}: {rung_name}"), generated=datetime.now(), model=model or "model",
         eval_note=EVAL_NOTE if new.doc_type != "statement" else None,
         said_note=("A press conference may use the statement from the same day: the statement is released at 2:00 p.m., "
@@ -413,16 +446,29 @@ def _md_marked(a: str, b: str, n: int = 420):
     return _md(" ".join(A)), _md(" ".join(B))
 
 
+def _n_edits(rows) -> int:
+    """Routine edits counted like the app: one per code-found change id, else one per row."""
+    return sum(len(r["ids"]) for r in rows) or len(rows)
+
+
+def _split_more(segs, n=2):
+    more = int(segs[-1][1]) if segs and segs[-1][0] is None else 0
+    segs = segs[:-1] if more else segs
+    return segs[:n], more + max(0, len(segs) - n)
+
+
 def _md_words(segs, n=2) -> str:
-    fmt = {"sub": lambda d, i: f"~~{d}~~ → **{i}**", "add": lambda d, i: f"+ **{i}**", "del": lambda d, i: f"− ~~{d}~~",
-           "new": lambda d, i: f"*new:* **{i}**", "removed": lambda d, i: f"*removed:* ~~{d}~~",
-           "reworded": lambda d, i: f"*reworded:* **{i}**"}
-    out = " · ".join(_md(fmt[k](d, i)) for k, d, i in segs[:n])
-    return (out + (f" *+{len(segs) - n} more*" if len(segs) > n else "")) or "*no quote found*"
+    def one(d, i, ctx):
+        if d and i:
+            return f"~~{d}~~ \u2192 **{i}**" + (f" {ctx}" if ctx else "")
+        return f"*added* **{i}**" if i else f"*removed* ~~{d}~~"
+    shown, more = _split_more(segs, n)
+    out = " \u00b7 ".join(_md(one(*x)) for x in shown)
+    return (out + (f" *+{more} more*" if more else "")) or "*no quote found*"
 
 
 def _head_line(B) -> str:
-    sub = [f"vs {_long(B['prior'])}" if B["prior"] else "No earlier release to compare with"]
+    sub = [f"vs {_long(B['prior_released'])}" if B["prior_released"] else "No earlier release to compare with"]
     if B["released"] != B["meeting"]:
         sub.append(f"meeting of {_long(B['meeting'])}")
     return " · ".join(sub + [B["rung_label"], f"generated {B['generated']:%b %d, %Y %H:%M}"])
@@ -459,11 +505,11 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
     main = [r for r in B["rows"] if not r["housekeeping"]]
     routine = [r for r in B["rows"] if r["housekeeping"]]
     if B["rows"]:
-        L += ["## What changed" + (" (v2)" if B["has_code"] else ""), "", "| Tag | Change | Changed words |", "|---|---|---|"]
+        L += [" ".join(x for x in ("## What changed", B["since"], "(v2)" if B["has_code"] else "") if x), "", "| Tag | Change | Changed words |", "|---|---|---|"]
         L += [f"| {r['tag'].capitalize()} | {_md(r['topic'])} | {_md_words(r['words'])} |" for r in main]
         L.append("")
         if routine:
-            L += [f"*+ {len(routine)} routine edit{'s' if len(routine) != 1 else ''} ({', '.join(r['topic'] for r in routine)})"
+            L += [f"*+ {_n_edits(routine)} routine edit{'s' if _n_edits(routine) != 1 else ''} ({', '.join(r['topic'] for r in routine)})"
                   " · no policy signal.*", ""]
         L += ["*Why each change matters, the full before/after sentences and their wording history: see the appendix.*", ""]
 
@@ -675,13 +721,14 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
 
     def words_html(segs, n=2):
         gone = lambda x: f'<font color="#A3A3A3"><strike>{e(x)}</strike></font>'
-        fmt = {"sub": lambda d, i: f"{gone(d)} → <b>{e(i)}</b>", "add": lambda d, i: f"+ <b>{e(i)}</b>",
-               "del": lambda d, i: f"− {gone(d)}", "new": lambda d, i: f'<font color="#737373">new:</font> <b>{e(i)}</b>',
-               "removed": lambda d, i: f'<font color="#737373">removed:</font> {gone(d)}',
-               "reworded": lambda d, i: f'<font color="#737373">reworded:</font> <b>{e(i)}</b>'}
-        out = '  <font color="#A3A3A3">·</font>  '.join(fmt[k](d, i) for k, d, i in segs[:n])
-        more = f'  <font color="#737373">+{len(segs) - n} more</font>' if len(segs) > n else ""
-        return (out + more) or '<font color="#A3A3A3">no quote found</font>'
+
+        def one(d, i, ctx):
+            if d and i:
+                return f"{gone(d)} \u2192 <b>{e(i)}</b>" + (f" {e(ctx)}" if ctx else "")
+            return f'<font color="#737373">added</font> <b>{e(i)}</b>' if i else f'<font color="#737373">removed</font> {gone(d)}'
+        shown, more = _split_more(segs, n)
+        out = '  <font color="#A3A3A3">\u00b7</font>  '.join(one(*x) for x in shown)
+        return (out + (f'  <font color="#737373">+{more} more</font>' if more else "")) or '<font color="#A3A3A3">no quote found</font>'
 
     def section(title, tag=""):
         return P(f"{e(title)}{rtag(tag) if tag else ''}", S["h1"])
@@ -726,7 +773,7 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
     main = [r for r in B["rows"] if not r["housekeeping"]]
     routine = [r for r in B["rows"] if r["housekeeping"]]
     if B["rows"]:
-        story.append(section("What changed", "v2" if B["has_code"] else ""))
+        story.append(section(" ".join(x for x in ("What changed", B["since"]) if x), "v2" if B["has_code"] else ""))
         if main:
             cw = [0.85 * inch, 2.15 * inch]
             data = [[P(tag_html(r["tag"]), S["body"]), P(f"<b>{e(r['topic'])}</b>", S["body"]), P(words_html(r["words"]), S["body"])]
@@ -734,7 +781,7 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
             story.append(grid(data, cw + [W - sum(cw)], header=False))
         note = []
         if routine:
-            note.append(f"+ {len(routine)} routine edit{'s' if len(routine) != 1 else ''} "
+            note.append(f"+ {_n_edits(routine)} routine edit{'s' if _n_edits(routine) != 1 else ''} "
                         f"({', '.join(r['topic'] for r in routine)}) · no policy signal.")
         note.append("Why each change matters, the full before/after sentences and their wording history: see the appendix.")
         story += [Spacer(1, 5), P(e(" ".join(note)), S["foot"])]

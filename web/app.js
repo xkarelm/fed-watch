@@ -17,6 +17,7 @@ const S = {
 
 const TYPE_LABEL = { statement: "Statements", minutes: "Minutes", presser: "Press conf.", speech: "Speeches" };
 const TYPE_TITLE = { statement: "FOMC statement", minutes: "FOMC minutes", presser: "Press conference", speech: "Speech" };
+const TYPE_NOUN = { statement: "statement", minutes: "minutes", presser: "press conference", speech: "speech" };
 const TYPE_ORDER = ["statement", "minutes", "presser", "speech"];
 const LEAN_CLS = { hawkish: "hawk", dovish: "dove", neutral: "neut", "no material change": "none" };
 const TAG_CLS = { HAWKISH: "hawk", DOVISH: "dove", NEUTRAL: "neut" };
@@ -254,28 +255,45 @@ function inlineDiff(a, b) {
 const canon = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9% ]+/g, " ").replace(/\s+/g, " ").trim();
 const clipW = (ws, n) => ws.length > n ? ws.slice(0, n).join(" ") + " …" : ws.join(" ");
 
-// only the words that changed: "solid → strong"; added or removed text: its first words
-function changedWords(pairs) {
-  const segs = [];
-  for (const [a, b] of pairs) {
-    if (!a && !b) continue;
-    if (!a || !b) { segs.push(!a ? `<span class="nil">new</span> <ins>${esc(clipW(b.split(/\s+/), 9))}</ins>` : `<span class="nil">removed</span> <del>${esc(clipW(a.split(/\s+/), 9))}</del>`); continue; }
-    const ops = wordOps(a, b);
-    if (!ops) { segs.push(`<span class="nil">reworded</span> <ins>${esc(clipW(b.split(/\s+/), 9))}</ins>`); continue; }
-    let d = [], s = [];
-    const flush = () => {
-      if (!d.length && !s.length) return;
-      const D = d.filter((w) => w !== "…"), I = s.filter((w) => w !== "…");
-      if (D.length && I.length) segs.push(`<del>${esc(clipW(D, 6))}</del> → <ins>${esc(clipW(I, 6))}</ins>`);
-      else if (I.length) segs.push(`+ <ins>${esc(clipW(I, 8))}</ins>`);
-      else if (D.length) segs.push(`− <del>${esc(clipW(D, 8))}</del>`);
-      d = []; s = [];
-    };
-    for (const [k, w] of ops) { if (k === "equal") flush(); else (k === "del" ? d : s).push(w); }
-    flush();
+// the changed words of each edit, both sides, at most 8 words a side: "solid → strong", "most → almost all participants"
+const MAXW = 8;
+function hunks(x, y) {          // longest common subsequence on words, grouped into edits {d, i, after}; ratio = similarity
+  const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
+    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const hs = []; let cur = null, i = 0, j = 0;
+  const close = (after) => { if (cur) { cur.after = after; hs.push(cur); cur = null; } };
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { close(x[i]); i++; j++; continue; }
+    cur = cur || { d: [], i: [], after: null };
+    if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) cur.d.push(x[i++]); else cur.i.push(y[j++]);
   }
+  close(null);
+  return { hs, ratio: (2 * L[0][0]) / (x.length + y.length || 1) };
+}
+function editSpans(a0, b0) {   // [[removed words, added words, context word after]], plus edits not shown
+  const a = a0.split(/\s+/).filter((w) => w && w !== "…"), b = b0.split(/\s+/).filter((w) => w && w !== "…");
+  if (!a.length || !b.length) return { segs: a.length || b.length ? [[a, b, null]] : [], more: 0 };
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0; while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  const D = a.slice(p, a.length - q), I = b.slice(p, b.length - q);
+  if (D.length <= MAXW && I.length <= MAXW) return { segs: [[D, I, null]], more: 0 };   // one small span
+  const { hs, ratio } = hunks(a, b);
+  if (ratio >= 0.4) return { segs: hs.map((h) => [h.d, h.i, null]), more: 0 };          // a few word edits
+  return { segs: [[hs[0].d, hs[0].i, hs[0].after]], more: hs.length - 1 };              // reworded: the first edit
+}
+function changedWords(pairs) {
+  const segs = []; let more = 0;
+  for (const [a, b] of pairs) { const r = editSpans(a, b); segs.push(...r.segs); more += r.more; }
   if (!segs.length) return `<span class="nil">no quote found</span>`;
-  return segs.slice(0, 2).join(`<span class="sep"> · </span>`) + (segs.length > 2 ? `<span class="nil"> +${segs.length - 2} more</span>` : "");
+  const show = segs.slice(0, 2).map(([D, I, ctx]) => {
+    const d = `<del>${esc(clipW(D, MAXW))}</del>`, n = `<ins>${esc(clipW(I, MAXW))}</ins>`;
+    const c = ctx ? ` ${esc(ctx)}` : "";
+    if (D.length && I.length) return `${d} → ${n}${c}`;
+    return I.length ? `<span class="nil">added</span> ${n}` : `<span class="nil">removed</span> ${d}`;
+  });
+  more += segs.length - show.length;
+  return show.join(`<span class="sep"> · </span>`) + (more > 0 ? `<span class="nil"> +${more} more</span>` : "");
 }
 
 function histBadges(h) {
@@ -410,7 +428,9 @@ function noteHtml(n, bad, run) {
 
   // 2. what changed: one row per policy change, the changed words only; details on click
   if (key.length || routine.length) {
-    h += `<div class="sec"><h2>What changed</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
+    const prev = S.recent[0];
+    const since = prev ? ` since the ${fmtShort(prev.released)} ${TYPE_NOUN[prev.type] || prev.type}` : "";
+    h += `<div class="sec"><h2>What changed${esc(since)}</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
     const hist = extra.history || [];
     key.forEach((c) => {
       const pairs = pairsOf(c, code);
