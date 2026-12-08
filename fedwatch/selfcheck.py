@@ -12,7 +12,7 @@ Two layers, following the course:
      in the harness"). After the note is written, code flags it for analyst review when signals are mixed, a quote is
      not verbatim, a change was not addressed, or the note was cut off; and it caps confidence at Medium when flagged.
 
-The prompts are rungs/v5/prompt.md and rungs/v5lite/prompt.md (the base prompt with the self-check rules inserted
+The prompts are rungs/v5/prompt.txt and rungs/v5lite/prompt.txt (the base prompt with the self-check rules inserted
 before its output format). Importing this module registers v5 and v5lite in pipeline.RUNGS and extends
 pipeline.run_rung, so server.py and eval.py import it before they import from pipeline.
 """
@@ -47,7 +47,7 @@ def _escalate(note, extra, res):
 
 
 def run_v5(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, **llm_kwargs):
-    # same input as the base rung; the system prompt is this rung's own (rungs/v5 or rungs/v5lite/prompt.md,
+    # same input as the base rung; the system prompt is this rung's own (rungs/v5 or rungs/v5lite/prompt.txt,
     # the base prompt with the SELF-CHECK rules A-F before its output format)
     r = (P.run_v4(new, prior, corpus=corpus or [], recent=recent, prompt="v5", **llm_kwargs) if base == "v4"
          else P.run_v2(new, prior, recent=recent, prompt="v5lite", **llm_kwargs))

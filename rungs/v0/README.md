@@ -7,7 +7,7 @@ None: this is the baseline every later rung has to beat.
 Nothing. The model works from memory, which shows what it can say about a release without reading it.
 
 ## What the model receives
-The release's date and type only, never its text. The system prompt ([`prompt.md`](prompt.md)) asks for the same JSON note as the other rungs, as a best prior guess; output limit 4,000 tokens. Code enforces what must hold: confidence Low, no changes, no quotes, and limits say the document was not seen. Code: `run_v0` in `fedwatch/pipeline.py`.
+The release's date and type only, never its text. The system prompt ([`prompt.txt`](prompt.txt)) asks for the same JSON note as the other rungs, as a best prior guess; output limit 4,000 tokens. Code enforces what must hold: confidence Low, no changes, no quotes, and limits say the document was not seen. Code: `run_v0` in `fedwatch/pipeline.py`.
 
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds |

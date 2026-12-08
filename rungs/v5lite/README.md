@@ -7,7 +7,7 @@ v2 (code diff, no archive). The same self-check on v4 is [v5](../v5/README.md).
 Two layers, in `fedwatch/selfcheck.py`. (1) A self-check in the prompt, rules A-F: vote-tally changes alone are neutral; uncertainty wording alone is neutral; every tag is relative to the previous release; lean "Neutral" when material changes point both ways; "High" confidence only if all material changes agree; add a review key. (2) An escalation check in code: the note is flagged for analyst review when it is cut off or unreadable, a quote is not exact, a code-found change is not addressed, or the lean is Neutral with material changes; a flagged note's confidence is capped at Medium. The model's own review reasons are shown but do not trigger the flag.
 
 ## What the model receives
-The same input as v2. System prompt: [`prompt.md`](prompt.md) = v2's prompt with the self-check rules A-F inserted before its output format. Code: `run_v5` (`base="v2"`).
+The same input as v2. System prompt: [`prompt.txt`](prompt.txt) = v2's prompt with the self-check rules A-F inserted before its output format. Code: `run_v5` (`base="v2"`).
 
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds | Flagged: mixed · clear |

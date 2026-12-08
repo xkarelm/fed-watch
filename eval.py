@@ -11,7 +11,7 @@ Usage (from the project folder):
 are appended to the output folder, so nothing is written there unless you name the folder yourself.
 
 Inputs
-    data/labels/FedWatch_test_set_labels_DRAFT.xlsx   answer key; a row counts only if column K (reviewer initials) is filled
+    data/labels/dev_labels.xlsx   answer key; a row counts only if column K (reviewer initials) is filled
     data/corpus/                                 the Fed documents (Karel's corpus)
 Outputs (the --out folder; scratch/dry-run/ for --dry-run)
     runs.jsonl        one line per run: the agent's full note, tokens, time, errors
@@ -48,7 +48,7 @@ from fedwatch.diff import canon, compute_diff  # noqa: E402
 from fedwatch.pipeline import Doc, parse_note, run_rung  # noqa: E402
 
 LABELS_DIR = os.path.join(HERE, "data", "labels")
-LABELS = os.path.join(LABELS_DIR, "FedWatch_test_set_labels_DRAFT.xlsx")
+LABELS = os.path.join(LABELS_DIR, "dev_labels.xlsx")
 CORPUS = os.path.join(HERE, "data", "corpus")
 OUT = None   # set from --out (required, except --dry-run)
 EXCLUDE = {"2025-08-22"}            # framework-review press release mislabeled as a statement in corpus.csv
@@ -179,8 +179,8 @@ def main():
     ap.add_argument("--max-cost", type=float, default=8.0, help="stop before estimated spend exceeds this ($)")
     ap.add_argument("--dry-run", action="store_true", help="check the wiring offline with a mock model and no web search")
     ap.add_argument("--labels", default=None,
-                    help="answer-key file inside data/labels/ (default: FedWatch_test_set_labels_DRAFT.xlsx); "
-                         "e.g. FedWatch_holdout_labels_DRAFT.xlsx for the held-out test")
+                    help="answer-key file inside data/labels/ (default: dev_labels.xlsx); "
+                         "e.g. unseen_labels.xlsx for the held-out test")
     ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/dev and results/holdout hold the frozen evaluation")
     ap.add_argument("--rescore", action="store_true",
                     help="free: re-score the saved runs in <--out>/runs.jsonl with the current labels and rules")

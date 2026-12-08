@@ -11,7 +11,7 @@ from .llm import LLMResult, call_llm
 _RUNGS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rungs")
 
 
-def load_prompt(rung: str, name: str = "prompt.md") -> str:
+def load_prompt(rung: str, name: str = "prompt.txt") -> str:
     """A rung's exact system prompt, as sent to the model: rungs/<rung>/<name> (utf-8, read byte for byte)."""
     with open(os.path.join(_RUNGS_DIR, rung, name), encoding="utf-8", newline="") as f:
         return f.read()
@@ -211,7 +211,7 @@ def attach_history(nt, hist: dict):
 
 def run_v2(new: Doc, prior: Doc, recent=None, prompt: str = "v2", **llm_kwargs) -> RunResult:
     """v2: same model, but the exact work (diff, quote check, coverage check) is done by code.
-    prompt: the rung folder whose prompt.md is sent (v5lite sends v2's input with its own prompt)."""
+    prompt: the rung folder whose prompt.txt is sent (v5lite sends v2's input with its own prompt)."""
     system = load_prompt(prompt)
     d = compute_diff(new.text, prior.text)
     c = d["counts"]
@@ -314,7 +314,7 @@ def _plan_queries(new: Doc, d: dict, **llm_kwargs):
     user = (f"Document: FOMC {new.doc_type}, {new.date}.\n\n<change_list>\n{format_for_prompt(d)[:6000]}\n</change_list>")
     kw = dict(llm_kwargs)
     kw["max_tokens"] = 4000
-    res = call_llm(load_prompt("v3", "plan_prompt.md"), user, **kw)
+    res = call_llm(load_prompt("v3", "plan_prompt.txt"), user, **kw)
     qs = []
     m = re.search(r"\{.*\}", res.text or "", re.S)
     if m:
@@ -423,7 +423,7 @@ def _doc_index(corpus, d: Doc):
 
 
 def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", **llm_kwargs) -> RunResult:
-    """prompt: the rung folder whose prompt.md is sent (v5 sends v4's input with its own prompt)."""
+    """prompt: the rung folder whose prompt.txt is sent (v5 sends v4's input with its own prompt)."""
     import time as _time
     from . import rag
     corpus = corpus or []
