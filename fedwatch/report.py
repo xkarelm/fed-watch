@@ -550,10 +550,10 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
     B = brief(new, run, rung_name, model, **kw)
     REG, BOLD, ITAL, _BI, embedded = _font()
     H = colors.HexColor
-    BAND, BOX, INK, SEC, LINE, META, AMBER = (H(x) for x in ("#0B1220", "#111827", "#111827", "#6B7280", "#E5E7EB",
-                                                             "#94A3B8", "#F59E0B"))
-    SOFT = H("#F8FAFC")
-    TONE = {"HAWKISH": "#DC2626", "DOVISH": "#2563EB", "NEUTRAL": "#6B7280"}
+    BAND, BOX, INK, SEC, LINE, META, AMBER = (H(x) for x in ("#0A0A0A", "#141414", "#0A0A0A", "#737373", "#E5E5E5",
+                                                             "#A3A3A3", "#F59E0B"))
+    SOFT = H("#F5F5F5")
+    TONE = {"HAWKISH": "#DC2626", "DOVISH": "#2563EB", "NEUTRAL": "#737373"}
     GREEN, WARN = "#15803D", "#B45309"
     PW, PH = letter
     MX = 0.65 * inch
@@ -600,7 +600,7 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
         ops = _word_ops(a, b) if a and b else None
         if ops is None:
             return e(a), e(b)
-        X = [e(w) if k == "equal" else f'<font color="#9CA3AF"><strike>{e(w)}</strike></font>' for k, w in ops if k != "ins"]
+        X = [e(w) if k == "equal" else f'<font color="#A3A3A3"><strike>{e(w)}</strike></font>' for k, w in ops if k != "ins"]
         Y = [e(w) if k == "equal" else f"<b>{e(w)}</b>" for k, w in ops if k != "del"]
         return " ".join(X), " ".join(Y)
 
@@ -631,15 +631,15 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
     else:
         lean = b["lean"] or "No call"
         bar = H(TONE.get(lean.upper(), "#16A34A" if lean.lower() == "no material change" else TONE["NEUTRAL"]))
-        conf = f'  <font name="{REG}" size="{B_SIZE}" color="#94A3B8">{e(b["confidence"])} confidence</font>' if b["confidence"] else ""
-        inner = [P(f'<font size="{F_SIZE}" color="#94A3B8"><b>BOTTOM LINE</b></font>', S["white"]), Spacer(1, 2),
+        conf = f'  <font name="{REG}" size="{B_SIZE}" color="#A3A3A3">{e(b["confidence"])} confidence</font>' if b["confidence"] else ""
+        inner = [P(f'<font size="{F_SIZE}" color="#A3A3A3"><b>BOTTOM LINE</b></font>', S["white"]), Spacer(1, 2),
                  P(f"{e(lean.upper())}{conf}", S["call"]), Spacer(1, 2), P(e(b["reason"]), S["white"])]
         if b["flagged"]:
             label = "Mixed meeting – analyst to confirm." if b["mixed"] else "Flagged – analyst to confirm."
             inner += [Spacer(1, 6), P(f'<font color="#FBBF24"><b>{e(label)}</b></font> '
-                                      f'<font color="#CBD5E1">{e(b["flag_reason"])}</font>', S["white"])]
+                                      f'<font color="#D4D4D4">{e(b["flag_reason"])}</font>', S["white"])]
         if b["caveat"]:
-            inner += [Spacer(1, 6), P(f'<font color="#CBD5E1">{e(b["caveat"])}</font>', S["white"])]
+            inner += [Spacer(1, 6), P(f'<font color="#D4D4D4">{e(b["caveat"])}</font>', S["white"])]
     box = Table([[inner]], colWidths=[W])
     box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), BOX), ("LINEBEFORE", (0, 0), (0, -1), 5, bar),
                              ("LEFTPADDING", (0, 0), (-1, -1), 16), ("RIGHTPADDING", (0, 0), (-1, -1), 16),
@@ -662,18 +662,18 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
             olds, news = [], []
             for p in r["pairs"][:max_pairs]:
                 if not (p.get("old") or p.get("new")):
-                    olds.append('<font color="#9CA3AF">No quote found</font>')
-                    news.append('<font color="#9CA3AF">No quote found</font>')
+                    olds.append('<font color="#A3A3A3">No quote found</font>')
+                    news.append('<font color="#A3A3A3">No quote found</font>')
                     continue
                 o, n = marked(p.get("old") or "", p.get("new") or "", clip)
                 mark = f' <font color="{WARN}" size="{F_SIZE}">(unverified)</font>' if p.get("unverified") else ""
-                more = (f'<br/><font color="#9CA3AF" size="{F_SIZE}">+{p["more"]} more changed sentences in this passage'
+                more = (f'<br/><font color="#A3A3A3" size="{F_SIZE}">+{p["more"]} more changed sentences in this passage'
                         f'</font>' if p.get("more") else "")
-                olds.append((o or '<font color="#9CA3AF">(new text)</font>') + mark)
-                news.append((n or '<font color="#9CA3AF">(removed)</font>') + mark + more)
+                olds.append((o or '<font color="#A3A3A3">(new text)</font>') + mark)
+                news.append((n or '<font color="#A3A3A3">(removed)</font>') + mark + more)
             why = _short(r["why"]) if short else r["why"]
             first = [P(str(r["n"]), S["sec"]), P(tag_html(r["tag"]), S["body"]),
-                     P(f"<b>{e(r['topic'])}.</b> <font color=\"#6B7280\">{e(why)}</font>", S["body"])]
+                     P(f"<b>{e(r['topic'])}.</b> <font color=\"#737373\">{e(why)}</font>", S["body"])]
             if split:
                 for k, (o, n) in enumerate(zip(olds, news)):
                     a, b, c = first if k == 0 else ("", "", "")
@@ -707,14 +707,14 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
                 src = e(_doc_label(h["type"], h["date"], h["released"]))
                 src = f'<link href="{e(h["url"])}" color="#2563EB">{src}</link>' if h.get("url") else src
                 if h.get("same_as"):
-                    rows.append([P(src, S["body"]), P(f'<font color="#6B7280">Same passage as #{h["same_as"]}. '
+                    rows.append([P(src, S["body"]), P(f'<font color="#737373">Same passage as #{h["same_as"]}. '
                                                       f'Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
                     continue
                 chk = (f'<font color="{GREEN}"><b>quote checked</b></font>' if h["checked"]
                        else f'<font color="{WARN}"><b>quote not found in the document</b></font>')
                 rows.append([P(src, S["body"]),
                              P(f"<i>“{e(h['quote'])}”</i><br/>{chk}  "
-                               f'<font color="#6B7280">Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
+                               f'<font color="#737373">Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
             head = P(f"<b>#{it['n']} {e(it['topic'])}</b>  {tag_html(it['tag'])}", S["body"])
             story.append(KeepTogether(lead + [Spacer(1, 6), head, Spacer(1, 3), grid(rows, cw, header=False)]))
             lead = []
@@ -742,11 +742,11 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
                 when = f'<link href="{e(p["url"])}" color="#2563EB"><b>{e(when)}</b></link>' if p.get("url") else f"<b>{e(when)}</b>"
                 chk = (f'<font color="{GREEN}"><b>quote checked</b></font>' if p["checked"]
                        else f'<font color="{WARN}"><b>quote not found in passage</b></font>')
-                rel = f'<font color="#6B7280">  relates to: {e(p["change"])}</font>' if p["change"] else ""
+                rel = f'<font color="#737373">  relates to: {e(p["change"])}</font>' if p["change"] else ""
                 inner = [P(when + rel, S["body"]), Spacer(1, 3),
                          P(f"<i>“{e(p['quote'])}”</i>  {chk}", S["body"]), Spacer(1, 3),
-                         P(f'<font color="#6B7280">Why it is similar:</font> {e(p["why"])}', S["body"]),
-                         P(f'<font color="#6B7280">What happened next:</font> {e(p["next"])}', S["body"])]
+                         P(f'<font color="#737373">Why it is similar:</font> {e(p["why"])}', S["body"]),
+                         P(f'<font color="#737373">What happened next:</font> {e(p["next"])}', S["body"])]
                 if p["saved_next"]:
                     inner.append(P(f'Recomputed in code from the statements; the saved run said: {e(p["saved_next"])}',
                                    S["foot"]))
@@ -788,10 +788,10 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
         for h in B["history"]:
             rows, prev = [], None
             for d, s_ in h["versions"]:
-                lab = f"<b>{e(_long(d))}</b>" + (f'<br/><font size="{F_SIZE}" color="#6B7280">this release</font>'
+                lab = f"<b>{e(_long(d))}</b>" + (f'<br/><font size="{F_SIZE}" color="#737373">this release</font>'
                                                 if d == B["meeting"] else "")
                 if not s_:
-                    txt = '<font color="#9CA3AF">no similar sentence</font>'
+                    txt = '<font color="#A3A3A3">no similar sentence</font>'
                 elif prev:
                     txt = marked(prev, s_)[1]
                 else:

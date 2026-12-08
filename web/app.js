@@ -521,6 +521,7 @@ document.addEventListener("keydown", (e) => {
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.has("new") && S.docs[+h.get("new")]) S.newId = +h.get("new");
     if (h.has("rung") && S.rungs.some((r) => r.id === h.get("rung"))) S.rung = h.get("rung");
+    if (["brief", "changes", "compare"].includes(h.get("tab"))) S.tab = h.get("tab");
     if (S.newId !== null) S.webMode = defaultWebMode(S.newId);
     if (S.newId !== null) await loadRuns();
   } catch (e) { toast("Could not reach the server: " + e.message); }
