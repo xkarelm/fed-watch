@@ -124,8 +124,8 @@ function renderMain() {
     .sort((a, b) => (b.released + b.type).localeCompare(a.released + a.type));
   const asof = order.map((x) => `<option value="${x.i}" ${x.i === S.newId ? "selected" : ""}>${x.i === S.latest ? "Latest · " : ""}${esc(fmtLong(x.released))} · ${esc(TYPE_TITLE[x.type] || x.type)}</option>`).join("");
   const against = S.recent.length
-    ? S.recent.map((r, k) => `<span class="rc ${k ? "" : "first"}" title="${k ? "earlier release (trend)" : "previous release (compared line by line)"}">${esc(fmtShort(r.released))}${k ? "" : " · previous"}</span>`).join("")
-    : `<span class="rc">no earlier ${esc(TYPE_TITLE[d.type] || d.type)} in the corpus</span>`;
+    ? `<span title="compared line by line with the previous ${esc(TYPE_TITLE[d.type] || d.type)}">vs ${esc(fmtShort(S.recent[0].released))}</span>`
+    : `<span>no earlier ${esc(TYPE_TITLE[d.type] || d.type)} in the corpus</span>`;
 
   m.innerHTML = `<div class="page">
     <div class="eyebrow-row">
@@ -144,7 +144,7 @@ function renderMain() {
     </div>
     <div class="meta">
       ${d.released !== d.date ? `<span>Meeting of ${esc(fmtLong(d.date))}</span><span class="sep">·</span>` : ""}
-      <span>Read against</span>${against}
+      ${against}
       <span class="sep">·</span><span>${num(d.words)} words</span>
       ${d.url ? `<span class="sep">·</span><a href="${esc(d.url)}" target="_blank" rel="noopener">federalreserve.gov ↗</a>` : ""}
     </div>
@@ -156,6 +156,7 @@ function renderMain() {
   if (S.tab === "brief") p.innerHTML = briefPanel();
   if (S.tab === "changes") changesPanel(p);
   if (S.tab === "compare") p.innerHTML = comparePanel();
+  if (S.openAll) p.querySelectorAll("details").forEach((x) => (x.open = true));
 }
 
 function loadingBlock(label) {
@@ -182,47 +183,107 @@ function briefPanel() {
   else {
     if (S.rung === "v0") h += `<div class="notice info">Baseline: the model was given only the date and type, never the document.</div>`;
     else h += `<div class="notice warn">The model's answer could not be read as a structured brief. Shown as written.</div>`;
-    h += `<div class="plain">${mdLite(r.text)}</div>`;
+    h += `<div class="chips">${checkChips(r)}</div><div class="plain">${mdLite(r.text)}</div>`;
+    h += `<div class="folds">${fold("How this was made", null, "", madeHtml(r, null), "made")}</div>`;
   }
-  const miss = (r.cover && r.cover.missing) || [];
-  if (miss.length) h += `<div class="notice info" style="margin-top:22px">Not addressed in the brief: ${miss.map(esc).join(", ")}. See Track changes.</div>`;
   h += `<div class="foot-actions"><a class="btn primary" href="/api/report?new=${S.newId}&rung=${S.rung}" download>Download PDF brief</a>
     <button class="btn" data-act="download">Markdown</button></div>`;
   return h;
 }
 
-function inlineDiff(a, b) {
-  if (!a || !b) return [esc(a || ""), esc(b || "")];
-  const x = a.split(/\s+/), y = b.split(/\s+/);
-  // longest common subsequence on words (phrases are short)
-  const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
-  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
-    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  if ((2 * L[0][0]) / (x.length + y.length) < 0.4) return [esc(a), esc(b)];   // rewritten: no highlights
-  const A = [], B = []; let i = 0, j = 0;
-  while (i < x.length && j < y.length) {
-    if (x[i] === y[j]) { A.push(esc(x[i])); B.push(esc(y[j])); i++; j++; }
-    else if (L[i + 1][j] >= L[i][j + 1]) A.push(`<del>${esc(x[i++])}</del>`);
-    else B.push(`<ins>${esc(y[j++])}</ins>`);
-  }
-  while (i < x.length) A.push(`<del>${esc(x[i++])}</del>`);
-  while (j < y.length) B.push(`<ins>${esc(y[j++])}</ins>`);
-  return [A.join(" ").replace(/<\/del> <del>/g, " "), B.join(" ").replace(/<\/ins> <ins>/g, " ")];
-}
-const canon = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9% ]+/g, " ").replace(/\s+/g, " ").trim();
-
-/* ---- the brief: bottom line, the case for/against, key shifts, meaning, evidence, unchanged, routine, limits */
+/* ---- the brief: header (call, flag, summary, checks), what changed, then collapsed sections */
 const ROUTINE = /\b(date|dates|attend|attendance|attendees|footnote|routine|format|formatting|boilerplate|typo|effective)\b/i;
 const isMaterial = (c) => c.material === false ? false : c.material === true ? true : !ROUTINE.test(c.topic || "");
 const idsOf = (s) => String(s || "").match(/C\d+/g) || [];
-const docLabel = (d) => d ? `${TYPE_TITLE[d.type] || d.type} of ${fmtLong(d.date)}` : "";
+const PRICE_IN = 2.0, PRICE_OUT = 10.0;   // $ per million tokens, same assumption as eval.py and the PDF
+const costOf = (r) => ((r.tokens_in || 0) * PRICE_IN + (r.tokens_out || 0) * PRICE_OUT) / 1e6;
+const rungTag = (t) => `<span class="rt">${esc(t)}</span>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const firstSentence = (s) => { const m = String(s || "").trim().match(/^(.+?[.!?])(\s|$)/); return m ? m[1] : String(s || "").trim(); };
+
+// code-side checks of a run, as small chips (header, side panel and Compare rungs share them)
+function checkChips(r, long = true) {
+  const chip = (k, v, ok) => `<span class="ck ${ok === undefined ? "" : ok ? "ok" : "bad"}">${long ? `<i>${k}</i>` : ""}${v}</span>`;
+  const out = [];
+  const q = r.quotes, cv = r.cover, hs = r.hist, cx = r.ctx;
+  if (q && q.total) out.push(chip("quotes", `${q.ok}/${q.total}`, q.ok === q.total));
+  if (cv && cv.total) out.push(chip("coverage", `${cv.cited}/${cv.total}`, cv.cited === cv.total));
+  if (hs && hs.total) out.push(chip("precedent quotes", `${hs.ok}/${hs.total}`, hs.ok === hs.total));
+  if (cx && cx.total) out.push(chip("web quotes", `${cx.ok}/${cx.total}`, cx.ok === cx.total));
+  if (long) out.push(chip("cost", `$${costOf(r).toFixed(3)}`), chip("time", `${Math.round(r.seconds || 0)}s`));
+  return out.join("");
+}
+// self-check escalation (v5, v5-lite): computed in code after the model answers
+function flagOf(r) {
+  const e = (r.note && r.note.escalation) || r.escalation;
+  if (!e) return null;
+  const reasons = e.reasons || [];
+  return { needed: !!e.needed, mixed: reasons.some((x) => /mixed/.test(x)), why: reasons.join("; ") };
+}
+function flagChip(f) {
+  if (!f) return "";
+  return f.needed ? `<span class="flag" title="${esc(f.why)}">⚑ ${f.mixed ? "mixed" : "flagged"} – analyst to confirm</span>`
+    : `<span class="flag off">no flag</span>`;
+}
+
+// word-level diff, longest common subsequence: [[kind, word]] with kind equal / del / ins, or null if rewritten
+function wordOps(a, b) {
+  const x = a.split(/\s+/).filter(Boolean), y = b.split(/\s+/).filter(Boolean);
+  const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
+    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  if ((2 * L[0][0]) / (x.length + y.length || 1) < 0.4) return null;
+  const ops = []; let i = 0, j = 0;
+  while (i < x.length && j < y.length) {
+    if (x[i] === y[j]) { ops.push(["equal", x[i]]); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) ops.push(["del", x[i++]]);
+    else ops.push(["ins", y[j++]]);
+  }
+  while (i < x.length) ops.push(["del", x[i++]]);
+  while (j < y.length) ops.push(["ins", y[j++]]);
+  return ops;
+}
+function inlineDiff(a, b) {
+  if (!a || !b) return [esc(a || ""), esc(b || "")];
+  const ops = wordOps(a, b);
+  if (!ops) return [esc(a), esc(b)];                       // rewritten: no highlights
+  const A = ops.filter(([k]) => k !== "ins").map(([k, w]) => k === "del" ? `<del>${esc(w)}</del>` : esc(w));
+  const B = ops.filter(([k]) => k !== "del").map(([k, w]) => k === "ins" ? `<ins>${esc(w)}</ins>` : esc(w));
+  return [A.join(" ").replace(/<\/del> <del>/g, " "), B.join(" ").replace(/<\/ins> <ins>/g, " ")];
+}
+const canon = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9% ]+/g, " ").replace(/\s+/g, " ").trim();
+const clipW = (ws, n) => ws.length > n ? ws.slice(0, n).join(" ") + " …" : ws.join(" ");
+
+// only the words that changed: "solid → strong"; added or removed text: its first words
+function changedWords(pairs) {
+  const segs = [];
+  for (const [a, b] of pairs) {
+    if (!a && !b) continue;
+    if (!a || !b) { segs.push(!a ? `<span class="nil">new</span> <ins>${esc(clipW(b.split(/\s+/), 9))}</ins>` : `<span class="nil">removed</span> <del>${esc(clipW(a.split(/\s+/), 9))}</del>`); continue; }
+    const ops = wordOps(a, b);
+    if (!ops) { segs.push(`<span class="nil">reworded</span> <ins>${esc(clipW(b.split(/\s+/), 9))}</ins>`); continue; }
+    let d = [], s = [];
+    const flush = () => {
+      if (!d.length && !s.length) return;
+      const D = d.filter((w) => w !== "…"), I = s.filter((w) => w !== "…");
+      if (D.length && I.length) segs.push(`<del>${esc(clipW(D, 6))}</del> → <ins>${esc(clipW(I, 6))}</ins>`);
+      else if (I.length) segs.push(`+ <ins>${esc(clipW(I, 8))}</ins>`);
+      else if (D.length) segs.push(`− <del>${esc(clipW(D, 8))}</del>`);
+      d = []; s = [];
+    };
+    for (const [k, w] of ops) { if (k === "equal") flush(); else (k === "del" ? d : s).push(w); }
+    flush();
+  }
+  if (!segs.length) return `<span class="nil">no quote found</span>`;
+  return segs.slice(0, 2).join(`<span class="sep"> · </span>`) + (segs.length > 2 ? `<span class="nil"> +${segs.length - 2} more</span>` : "");
+}
 
 function histBadges(h) {
   if (!h) return "";
   const out = new Set();
   for (const p of String(h).split(/;\s*/)) {
     let m;
-    if (/^new wording, not in/.test(p)) out.add(`<span class="hb new">New wording</span>`);
+    if (/^new wording, not in/.test(p)) continue;                 // the wording history below shows it
     else if ((m = p.match(/returns from the (\d{4}-\d{2}-\d{2})/))) out.add(`<span class="hb ret">Wording last used ${esc(fmtLong(m[1]))}</span>`);
     else if ((m = p.match(/in place for (\d+\+?) releases/))) out.add(`<span class="hb end">Replaces wording used in ${esc(m[1])} releases</span>`);
     else if (p.trim()) out.add(`<span class="hb">${esc(p)}</span>`);
@@ -230,18 +291,21 @@ function histBadges(h) {
   return [...out].join("");
 }
 
-function wordingRows(c, code, flag) {
-  const prior = S.recent[0], cur = doc(S.newId);
+// [before, after, from the model?, code chunk] for a change: the code diff's changed sentences when the change has ids
+function pairsOf(c, code) {
   const fromCode = idsOf(c.id).map((i) => code && code[i]).filter(Boolean);
-  // display only: the changed sentences of each chunk (server: fedwatch/evidence.py); the full chunk behind a toggle
-  let rows = fromCode.length ? fromCode.map((x) => [x.view ? x.view.old : x.old, x.view ? x.view.new : x.new, false, x])
+  return fromCode.length ? fromCode.map((x) => [x.view ? x.view.old : x.old, x.view ? x.view.new : x.new, false, x])
     : [[c.prior, c.newest, true, null]];
+}
+
+function wordingRows(c, code, flag) {
+  let rows = pairsOf(c, code);
   const more = rows.length - 3; rows = rows.slice(0, 3);
   const block = rows.map(([o, n, model, x]) => {
     if (!o && !n) return `<div class="wd"><p class="nil">No quote found</p></div>`;
     let [bh, ah] = inlineDiff(o || "", n || "");
     if (model) { bh = o ? flag(o, bh) : bh; ah = n ? flag(n, ah) : ah; }
-    const hidden = x && x.view && x.view.more ? `<div class="more">+${x.view.more} more changed sentence${x.view.more === 1 ? "" : "s"} in this passage</div>` : "";
+    const hidden = x && x.view && x.view.more ? `<div class="more">+${plural(x.view.more, "more changed sentence")} in this passage</div>` : "";
     let full = "";
     if (x && x.view && x.view.trimmed) {
       const [fb, fa] = inlineDiff(x.old || "", x.new || "");
@@ -250,12 +314,25 @@ function wordingRows(c, code, flag) {
         <div class="wl after">After</div><p>${x.new ? fa : '<span class="nil">(removed)</span>'}</p></details>`;
     }
     return `<div class="wd">
-      <div class="wl">Before <span>${esc(docLabel(prior))}</span></div>
-      <p>${o ? bh : '<span class="nil">Not in the previous document (new text)</span>'}</p>
-      <div class="wl after">After <span>${esc(docLabel(cur))}</span></div>
-      <p>${n ? ah : '<span class="nil">Removed in this document</span>'}</p>${hidden}${full}</div>`;
+      <div class="wl">Before</div><p>${o ? bh : '<span class="nil">Not in the previous release (new text)</span>'}</p>
+      <div class="wl after">After</div><p>${n ? ah : '<span class="nil">Removed in this release</span>'}</p>${hidden}${full}</div>`;
   }).join("");
   return block + (more > 0 ? `<div class="more">+${more} more edits in this group · see Track changes</div>` : "");
+}
+
+// each changed sentence over the last releases, oldest first (server: fedwatch/report.py, code only)
+function historyHtml(h) {
+  if (!h || !h.versions || h.versions.length < 2) return "";
+  let prev = null;
+  const rows = h.versions.map(([d, s]) => {
+    let t;
+    if (!s) t = '<span class="nil">no similar sentence</span>';
+    else if (prev) t = inlineDiff(prev, s)[1];
+    else t = esc(s);
+    prev = s || prev;
+    return `<div class="hv-d">${esc(fmtShort(d))}${d === doc(S.newId).date ? " <span>this release</span>" : ""}</div><p>${t}</p>`;
+  }).join("");
+  return `<div class="sub-h">Wording history</div><div class="hv">${rows}</div>`;
 }
 
 // What the Committee did next: recomputed by the server from the statements, meetings held before this release only
@@ -270,58 +347,100 @@ function nextHtml(p, o, mv) {
   return `<div class="next">What the Committee did next: ${body}</div>${saved}`;
 }
 
+function fold(title, count, tag, body, cls = "") {
+  return `<details class="fold ${cls}"><summary><span class="ft">${title}</span>${count !== null ? `<span class="fc">${count}</span>` : ""}${tag ? rungTag(tag) : ""}</summary><div class="fb">${body}</div></details>`;
+}
+
+// run trace, extra counts, prompt, archive passages and web searches: the detail behind the header's check chips
+function madeHtml(r, n) {
+  let h = "";
+  if (n && n.limits) h += `<p class="lim">${esc(n.limits)}</p>`;
+  const miss = (r.cover && r.cover.missing) || [];
+  if (miss.length) h += `<p class="lim warnt">Not addressed in the brief: ${miss.map(esc).join(", ")}. See Track changes.</p>`;
+  h += `<div class="made-grid"><div><div class="sub-h">Run trace</div><ul class="steps">` + (r.steps || []).map((s) =>
+    `<li><span class="dot ${s.skipped ? "skip" : ""}">${s.skipped ? "" : '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.2 2.2L9.5 3.8"/></svg>'}</span>
+      <div><div class="n ${s.skipped ? "skip-n" : ""}">${esc(s.name)}</div><div class="s">${esc(s.status)}</div></div></li>`).join("") + `</ul></div>`;
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  h += `<div><div class="sub-h">Numbers</div>` + kv("Model", esc(r.mode === "mock" ? "mock" : S.model || "model")) +
+    kv("Tokens in → out", `${num(r.tokens_in)} → ${num(r.tokens_out)}${r.estimated ? " (est.)" : ""}`) +
+    kv("Cost", `$${costOf(r).toFixed(3)}`) + kv("Time", `${r.seconds}s`) +
+    (r.rag ? kv("Archive passages", `${r.rag.passages.length} of ${num(r.rag.indexed)}`) : "") +
+    (r.web ? kv("Web sources", `${r.web.sources.length}${r.web.dropped.length ? ` · ${r.web.dropped.length} dropped` : ""}`) : "") +
+    `<button class="btn" data-act="prompt">View prompt</button></div></div>`;
+  if (r.rag) {
+    const g = r.rag;
+    h += `<div class="sub-h">Archive retrieval · ${esc(g.method)} · only passages public before ${esc(fmtLong(g.cutoff))}</div>` +
+      (g.passages.length ? `<ol class="srcs">${g.passages.map((p) => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">` : "<span>"}${esc(fmtLong(p.date))} · ${esc(TYPE_TITLE[p.type] || p.type)}${p.speaker ? " · " + esc(p.speaker) : ""}${p.url ? "</a>" : "</span>"}
+        <div class="m">score ${p.score}${p.outcome && p.outcome.next ? ` · outcome sent to the model: ${esc(p.outcome.next)}` : ""}</div></li>`).join("")}</ol>`
+        : `<p class="nil">No passages above the relevance threshold.</p>`);
+  }
+  if (r.web) {
+    const w = r.web;
+    h += `<div class="sub-h">Web searches · ${esc(w.provider)}${w.mode === "asof" ? ` · as of ${esc(w.cutoff)}` : " · live"}</div>
+      <ul class="qs">${w.queries.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` +
+      (w.sources.length ? `<ol class="srcs">${w.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.domain)}</a>
+        <div class="m">${esc(s.domain)}${s.date ? " · " + esc(s.date) : " · date unknown"}${s.official ? ' · <span class="off">official</span>' : ""}</div></li>`).join("")}</ol>`
+        : `<p class="nil">No usable sources.</p>`) +
+      (w.dropped.length ? `<details class="drop"><summary>${w.dropped.length} dropped</summary><ul>${w.dropped.map((d) =>
+        `<li><span>${esc(d.reason)}</span><br><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60))}</a></li>`).join("")}</ul></details>` : "") +
+      (w.errors.length ? `<p class="nil">${w.errors.map(esc).join("<br>")}</p>` : "");
+  }
+  return h;
+}
+
 function noteHtml(n, bad, run) {
   const badSet = new Set(bad.map(canon));
   const flag = (raw, html) => raw && badSet.has(canon(raw)) ? `<span class="unv">${html}</span><span class="unv-tag">not found verbatim</span>` : html;
   const code = (run && run.code_changes) || null;
+  const extra = run.brief || {};
   const lean = n.lean || "Neutral";
   const ch = n.changes || [];
   const key = ch.filter(isMaterial), routine = ch.filter((c) => !isMaterial(c));
   const topicOf = (id) => (ch.find((c) => idsOf(c.id).includes(id)) || {}).topic;
   const tone = (t) => TAG_CLS[String(t || "NEUTRAL").toUpperCase()] || "neut";
+  const fl = flagOf(run);
 
-  // 1. bottom line
+  // 1. header: call · confidence · flag, one sentence, check chips
   let h = `<section class="bl"><div class="verdict"><span class="lean ${LEAN_CLS[lean.toLowerCase()] || "neut"}">${esc(lean)}</span>
-      <span class="conf">${esc(n.confidence || "")}${n.confidence ? " confidence" : ""}</span>
-      <span class="tally">${["HAWKISH", "DOVISH", "NEUTRAL"].map((t) => { const k = key.filter((c) => String(c.tag).toUpperCase() === t).length;
-        return k ? `<span class="tl ${tone(t)}">${k} ${t.toLowerCase()}</span>` : ""; }).join("")}</span></div>
-    <p class="headline">${esc(n.summary || "")}</p></section>`;
+      ${n.confidence ? `<span class="conf">${esc(n.confidence)} confidence</span>` : ""}
+      ${fl ? flagChip(fl) + rungTag("self-check") : ""}</div>
+    <p class="headline">${esc(firstSentence(n.summary))}</p>
+    ${S.rung === "v0" && n.limits ? `<p class="caveat">${esc(n.limits)}</p>` : ""}
+    <div class="chips">${checkChips(run)}</div></section>`;
 
-  // 2. the case for / against, ids replaced by the topics they point to
-  const ar = n.arguments || {};
-  const argItem = (x) => {
-    const refs = [...new Set(idsOf(x).map(topicOf).filter(Boolean))];
-    const text = x.replace(/\[?\(?\bC\d+(?:\s*(?:,|and|&)\s*C\d+)*\)?\]?\s*:?\s*/g, "").replace(/\s{2,}/g, " ").trim();
-    return `<li>${esc(text.charAt(0).toUpperCase() + text.slice(1))}${refs.map((r) => `<span class="ref">${esc(r)}</span>`).join("")}</li>`;
-  };
-  if ((ar.for || []).length || (ar.against || []).length) {
-    h += `<div class="args"><div><h4>The case for “${esc(lean.toLowerCase())}”</h4><ul>${(ar.for || []).map(argItem).join("")}</ul></div>
-      <div><h4>The case against</h4><ul>${(ar.against || []).map(argItem).join("") || '<li class="nil">None given</li>'}</ul></div></div>`;
-  }
-
-  // 3. key shifts
-  if (key.length) {
-    h += `<div class="sec"><h2>Key shifts</h2><span class="n">${key.length} material change${key.length === 1 ? "" : "s"}, most important first</span></div>`;
-    key.forEach((c, k) => {
-      const ids = idsOf(c.id);
-      h += `<article class="shift ${tone(c.tag)}">
-        <div class="sh-head"><span class="num">${k + 1}</span><h3>${esc(c.topic || "")}</h3><span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span></div>
-        ${c.why ? `<p class="sh-what">${esc(c.why)}</p>` : ""}
-        ${c.history ? `<div class="sh-badges">${histBadges(c.history)}</div>` : ""}
-        <details class="sh-words" open><summary>Exact wording${ids.length ? `<span class="ids">${esc(ids.join(", "))}</span>` : ""}</summary>${wordingRows(c, code, flag)}</details>
-      </article>`;
+  // 2. what changed: one row per policy change, the changed words only; details on click
+  if (key.length || routine.length) {
+    h += `<div class="sec"><h2>What changed</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
+    const hist = extra.history || [];
+    key.forEach((c) => {
+      const pairs = pairsOf(c, code);
+      const hh = hist.find((x) => x.topic === c.topic);
+      h += `<details class="crow"><summary>
+          <span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span>
+          <span class="ct">${esc(c.topic || "")}</span>
+          <span class="cw">${changedWords(pairs.map(([o, nw]) => [o || "", nw || ""]))}</span></summary>
+        <div class="cbody">
+          ${c.why ? `<p class="sh-what">${esc(c.why)}</p>` : ""}
+          ${histBadges(c.history) ? `<div class="sh-badges">${histBadges(c.history)}</div>` : ""}
+          ${wordingRows(c, code, flag)}
+          ${historyHtml(hh)}
+        </div></details>`;
     });
+    h += `</div>`;
+    if (routine.length) {
+      const k = routine.flatMap((c) => idsOf(c.id)).length || routine.length;
+      h += `<p class="routine-n" title="${esc(routine.map((c) => c.topic).join(", "))}">+ ${plural(k, "routine edit")} (${esc(routine.map((c) => c.topic).join(", "))}) · no policy signal</p>`;
+    }
   }
 
-  // 4. what it means
+  // 3. collapsed sections, each with a count and the rung that adds it
+  h += `<div class="folds">`;
   if ((n.implications || []).length) {
-    h += `<div class="sec"><h2>What it means</h2><span class="n">interpretation, not fact</span></div><ol class="means">` +
-      n.implications.map((i) => `<li><div><div class="t">${esc(i.text || "")}</div>${i.assumption ? `<div class="a">Assumes ${esc(i.assumption.replace(/^\w/, (c) => c.toLowerCase()))}</div>` : ""}</div></li>`).join("") + `</ol>`;
+    h += fold("What it means", n.implications.length, "", `<p class="nil">Interpretation, not fact.</p><ol class="means">` +
+      n.implications.map((i) => `<li><div><div class="t">${esc(i.text || "")}</div>${i.assumption ? `<div class="a">Assumes ${esc(i.assumption.replace(/^\w/, (c) => c.toLowerCase()))}</div>` : ""}</div></li>`).join("") + `</ol>`);
   }
-
-  // 5. evidence: archive precedents (v4) and outside context (v3)
   if ((n.precedents || []).length) {
-    h += `<div class="sec"><h2>Precedents from the archive</h2><span class="n">history, not prediction</span></div><ul class="ctx prec">` +
+    h += fold("Precedents", n.precedents.length, "v4", `<p class="nil">Similar wording in the archive and what followed · history, not prediction.</p><ul class="ctx prec">` +
       n.precedents.map((p) => {
         const o = p.outcome || {};
         const mv = (s) => `<span class="mv ${s === "hold" ? "neut" : s && s.startsWith("+") ? "hawk" : "dove"}">${esc(s)}</span>`;
@@ -331,30 +450,33 @@ function noteHtml(n, bad, run) {
             ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${when} ↗</a>` : `<span>${when}</span>`}</div>
           <div class="t">${esc(p.note || "")}</div>
           ${p.quote ? `<div class="q ${p.verified ? "" : "unv"}">“${esc(p.quote)}”${p.verified ? "" : '<span class="unv-tag">not found in passage</span>'}</div>` : ""}
-          ${nextHtml(p, o, mv)}
-        </li>`;
-      }).join("") + `</ul>`;
+          ${nextHtml(p, o, mv)}</li>`;
+      }).join("") + `</ul>`);
   }
   if ((n.context || []).length) {
-    h += `<div class="sec"><h2>Outside context</h2><span class="n">from the web · each quote checked against its source</span></div><ul class="ctx">` +
+    h += fold("Outside context", n.context.length, "v3", `<p class="nil">From the web · each quote checked against its source.</p><ul class="ctx">` +
       n.context.map((c) => `<li><div class="t">${esc(c.claim || "")}</div>
         ${c.quote ? `<div class="q ${c.verified ? "" : "unv"}">“${esc(c.quote)}”${c.verified ? "" : '<span class="unv-tag">not found in source</span>'}</div>` : ""}
         <div class="src">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.domain || "")}${c.date ? " · " + esc(fmtLong(c.date)) : ""} ↗</a>` : `<span>source ${esc(c.source ?? "?")} not in the list</span>`}
-        ${c.official ? '<span class="off">official</span>' : ""}</div></li>`).join("") + `</ul>`;
+        ${c.official ? '<span class="off">official</span>' : ""}</div></li>`).join("") + `</ul>`);
   }
-
-  // 6. unchanged, 7. routine edits, 8. limits
+  if ((extra.said || []).length) {
+    const hits = extra.said.reduce((a, it) => a + it.hits.filter((x) => !x.same_as).length, 0);
+    h += fold("Other releases said", hits, "", `<p class="nil">Retrieved by code, not used for the call · searched ${esc(extra.said_docs.join("; "))}.${extra.said_note ? " " + esc(extra.said_note) : ""}</p>` +
+      extra.said.map((it) => `<div class="said"><div class="said-h"><span class="chg-tag ${tone(it.tag)}">${esc(it.tag.toLowerCase())}</span> ${esc(it.topic)}</div>` +
+        it.hits.map((x) => {
+          const src = `${esc(x.type)} · ${esc(fmtShort(x.date))}`;
+          const link = x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${src} ↗</a>` : src;
+          if (x.same_as) return `<div class="said-q"><span class="nil">${link} · same passage as above</span></div>`;
+          return `<div class="said-q"><div class="q ${x.checked ? "" : "unv"}">“${esc(x.quote)}”${x.checked ? "" : '<span class="unv-tag">not found in the document</span>'}</div>
+            <div class="src">${link}<span class="nil">matched on ${esc(x.shared.join(", "))}</span></div></div>`;
+        }).join("") + `</div>`).join(""));
+  }
   if ((n.unchanged || []).length) {
-    h += `<div class="sec"><h2>What did not change</h2></div><ul class="quotes">` +
-      n.unchanged.map((u) => `<li>${flag(u, "“" + esc(u) + "”")}</li>`).join("") + `</ul>`;
+    h += fold("Unchanged", n.unchanged.length, "", `<ul class="quotes">` + n.unchanged.map((u) => `<li>${flag(u, "“" + esc(u) + "”")}</li>`).join("") + `</ul>`);
   }
-  if (routine.length) {
-    const ids = routine.flatMap((c) => idsOf(c.id));
-    h += `<details class="routine"><summary><b>${ids.length || routine.length} routine edit${(ids.length || routine.length) === 1 ? "" : "s"}</b> · ${esc(routine.map((c) => c.topic).join(", "))} · no policy signal</summary>
-      ${routine.map((c) => `<p class="sh-what">${esc(c.why || "")}</p>${wordingRows(c, code, flag)}`).join("")}</details>`;
-  }
-  if (n.limits) h += `<div class="limits"><span>ⓘ</span><span>${esc(n.limits)}</span></div>`;
-  return h;
+  h += fold("How this was made", null, "", madeHtml(run, n), "made");
+  return h + `</div>`;
 }
 
 function noteToMd(n) {
@@ -404,70 +526,45 @@ async function changesPanel(p) {
 
 function comparePanel() {
   const built = S.rungs.filter((r) => r.built);
+  // the majority call among the rungs run on this release; a call that differs is highlighted
+  const tally = {};
+  built.forEach((r) => { const l = S.runs[r.id] && S.runs[r.id].lean; if (l) tally[l] = (tally[l] || 0) + 1; });
+  const ranked = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  const major = ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1]) ? ranked[0][0] : null;
+  const runs = Object.values(tally).reduce((a, b) => a + b, 0);
   const rows = built.map((r) => {
     const x = S.runs[r.id];
-    if (!x) return `<tr class="${r.id === S.rung ? "cur" : ""}"><td class="rname"><b>${r.id}</b>${esc(r.name)}</td>
-      <td colspan="6" style="color:var(--faint)">${S.running ? "Running…" : "Not run"}</td>
+    const name = `<td class="rname"><b>${r.id}</b><span>${esc(r.name.replace(/^\+\s*/, ""))}</span></td>`;
+    if (!x) return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}
+      <td colspan="4" class="nil">${S.running ? "Running…" : "Not run"}</td>
       <td><button class="link-btn" data-act="run-one" data-rung="${r.id}" ${S.running || !canRun(r.id) ? "disabled" : ""}>Run</button></td></tr>`;
-    const q = x.quotes, cv = x.cover;
-    const qs = q ? `<span class="${q.ok === q.total ? "ok" : "bad"}">${q.ok}/${q.total}</span>` : "–";
-    const cs = cv ? `<span class="${cv.cited === cv.total ? "ok" : "bad"}">${cv.cited}/${cv.total}</span>` : "–";
-    const lean = x.lean ? `<span class="lean ${LEAN_CLS[x.lean.toLowerCase()] || "neut"}">${esc(x.lean)}</span>` : `<span style="color:var(--faint)">no verdict</span>`;
-    return `<tr class="${r.id === S.rung ? "cur" : ""}"><td class="rname"><b>${r.id}</b>${esc(r.name)}</td><td>${lean}</td>
-      <td class="num">${x.n_changes ?? "–"}</td><td class="num">${qs}</td><td class="num">${cs}</td>
-      <td class="num">${x.web ? `${x.ctx ? `<span class="${x.ctx.ok === x.ctx.total ? "ok" : "bad"}">${x.ctx.ok}/${x.ctx.total}</span> · ` : ""}${x.web.sources.length} web`
-        : x.rag ? `${x.hist ? `<span class="${x.hist.ok === x.hist.total ? "ok" : "bad"}">${x.hist.ok}/${x.hist.total}</span> · ` : ""}${x.rag.passages.length} hist` : "–"}</td>
-      <td class="num">${kfmt(x.tokens_in + x.tokens_out)} · ${Math.round(x.seconds)}s</td>
+    const odd = major && x.lean && x.lean !== major;
+    const lean = x.lean ? `<span class="lean ${LEAN_CLS[x.lean.toLowerCase()] || "neut"}">${esc(x.lean)}</span>${odd ? '<span class="odd-tag">differs from majority</span>' : ""}`
+      : `<span class="nil">no call</span>`;
+    const fl = flagOf(x);
+    return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}<td class="${odd ? "odd" : ""}">${lean}</td>
+      <td>${fl ? flagChip(fl).replace(" – analyst to confirm", "") : '<span class="nil">–</span>'}</td>
+      <td><div class="chips tight">${checkChips(x, false) || '<span class="nil">–</span>'}</div></td>
+      <td class="num">$${costOf(x).toFixed(3)} · ${Math.round(x.seconds || 0)}s</td>
       <td><button class="link-btn" data-act="view" data-rung="${r.id}">View</button></td></tr>`;
   }).join("");
-  return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th>Rung</th><th>Verdict</th><th>Changes</th><th>Quotes</th><th>Coverage</th><th>Context</th><th>Cost</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <p class="cmp-note">Same release, one added capability per rung. Quotes = quoted phrases found word for word in the documents (checked in code). Coverage = code-found changes the brief addresses (v2 onward). Context = outside quotes found in their cited web source (v3) or archive passage (v4) · sources or passages used. Cost = tokens in + out · seconds.</p>`;
+  return `<table class="cmp"><colgroup><col style="width:24%"><col style="width:23%"><col style="width:12%"><col><col style="width:15%"><col style="width:6%"></colgroup>
+    <thead><tr><th>Rung</th><th>Call</th><th>Flag</th><th>Checks <span class="th-sub">quotes · coverage · sources</span></th><th>Cost · time</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <p class="cmp-note">Same release, one added capability per rung.${major ? ` Majority call: <b>${esc(major)}</b> (${tally[major]} of ${runs} rungs); calls that differ are highlighted.` : ""}
+    Flag = the self-check's escalation for the analyst (v5, v5-lite). Checks, in code: quotes found word for word · changes covered · precedent or web quotes found in their source. Cost at $${PRICE_IN} / $${PRICE_OUT} per million tokens in / out.</p>`;
 }
 
 /* ------------------------------------------------------------------ render: rail */
 function renderRail() {
   const r = S.runs[S.rung], ro = rungObj(S.rung);
   let h = `<h3>${esc(S.rung)} · ${esc((ro.name || "").replace(/^\+\s*/, ""))}</h3><p class="about">${esc(ro.about || "")}</p>`;
-  if (S.running && (S.running === S.rung || S.running === "all")) {
-    h += `<h3>Run trace</h3><div class="loading"><div class="line"><div class="spin"></div>Working…</div></div>`;
-  } else if (!r) {
-    h += `<h3>Run trace</h3><p class="muted">Not run on this release yet.</p>`;
-  } else {
-    const q = r.quotes, cv = r.cover;
-    h += `<h3>Run trace</h3><ul class="steps">` + r.steps.map((s) =>
-      `<li><span class="dot ${s.skipped ? "skip" : ""}">${s.skipped ? "" : '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.2 2.2L9.5 3.8"/></svg>'}</span>
-        <div><div class="n ${s.skipped ? "skip-n" : ""}">${esc(s.name)}</div><div class="s">${esc(s.status)}</div></div></li>`).join("") + `</ul>`;
-    const metric = (k, v, cls = "", small = "") => `<div class="metric"><div class="k">${k}</div><div class="v ${cls}">${v}${small ? `<small>${small}</small>` : ""}</div></div>`;
-    const cx = r.ctx;
-    h += `<div class="metrics">
-      ${metric("Quotes verified", q ? `${q.ok}/${q.total}` : "–", q ? (q.ok === q.total ? "ok" : "bad") : "")}
-      ${metric("Changes covered", cv ? `${cv.cited}/${cv.total}` : "–", cv ? (cv.cited === cv.total ? "ok" : "bad") : "")}
-      ${r.rag ? metric("History quotes", r.hist ? `${r.hist.ok}/${r.hist.total}` : "–", r.hist ? (r.hist.ok === r.hist.total ? "ok" : "bad") : "") + metric("Passages", r.rag.passages.length, "", `of ${num(r.rag.indexed)}`) : ""}
-      ${r.web ? metric("Web quotes", cx ? `${cx.ok}/${cx.total}` : "–", cx ? (cx.ok === cx.total ? "ok" : "bad") : "") + metric("Sources", r.web.sources.length, "", r.web.dropped.length ? `${r.web.dropped.length} dropped` : "") : ""}
-      ${metric("Tokens", `${num(r.tokens_in)}→${num(r.tokens_out)}`, "", r.estimated ? "est." : "")}
-      ${metric("Time", `${r.seconds}s`)}</div>
-      <button class="btn" data-act="prompt">View prompt</button>`;
-    if (r.rag) {
-      const g = r.rag;
-      h += `<h3 style="margin-top:28px">Retrieval · ${esc(g.method)}</h3>
-        <p class="muted" style="margin:-4px 0 12px">Only passages public before ${esc(fmtLong(g.cutoff))}.</p>` +
-        (g.passages.length ? `<ol class="srcs">${g.passages.map((p) => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">` : "<span>"}${esc(fmtLong(p.date))} · ${esc(TYPE_TITLE[p.type] || p.type)}${p.speaker ? " · " + esc(p.speaker) : ""}${p.url ? "</a>" : "</span>"}
-          <div class="m">for ${esc(p.change)} · score ${p.score}${p.outcome && p.outcome.next ? ` · outcome sent to the model: ${esc(p.outcome.next)}` : ""}</div></li>`).join("")}</ol>`
-          : `<p class="muted">No passages above the relevance threshold.</p>`);
-    }
-    if (r.web) {
-      const w = r.web;
-      h += `<h3 style="margin-top:28px">Searches · ${esc(w.provider)}${w.mode === "asof" ? ` · as of ${esc(w.cutoff)}` : " · live"}</h3>
-        <ul class="qs">${w.queries.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>
-        <h3 style="margin-top:22px">Sources used</h3>` +
-        (w.sources.length ? `<ol class="srcs">${w.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.domain)}</a>
-          <div class="m">${esc(s.domain)}${s.date ? " · " + esc(s.date) : " · date unknown"}${s.official ? ' · <span class="off">official</span>' : ""}</div></li>`).join("")}</ol>`
-          : `<p class="muted">No usable sources.</p>`) +
-        (w.dropped.length ? `<details class="drop"><summary>${w.dropped.length} dropped</summary><ul>${w.dropped.map((d) =>
-          `<li><span>${esc(d.reason)}</span><br><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60))}</a></li>`).join("")}</ul></details>` : "") +
-        (w.errors.length ? `<p class="muted" style="margin-top:10px">${w.errors.map(esc).join("<br>")}</p>` : "");
-    }
+  if (S.running && (S.running === S.rung || S.running === "all")) h += `<div class="loading"><div class="line"><div class="spin"></div>Working…</div></div>`;
+  else if (!r) h += `<p class="muted">Not run on this release yet.</p>`;
+  else {
+    const fl = flagOf(r);
+    h += `<h3>Checks</h3><div class="chips col">${checkChips(r)}${fl ? flagChip(fl) : ""}</div>
+      <p class="muted" style="margin-top:14px">Run trace, prompt and sources: “How this was made” at the end of the brief.</p>`;
   }
   $("rail").innerHTML = h;
 }
@@ -517,11 +614,12 @@ document.addEventListener("keydown", (e) => {
     const built = S.rungs.filter((r) => r.built);
     S.rung = built.length ? built[built.length - 1].id : "v0";
     S.latest = st.latest; S.newId = st.latest;
-    // deep link for review and screenshots: #new=<doc id>&rung=<rung id>
+    // deep link for review and screenshots: #new=<doc id>&rung=<rung id>&tab=brief|changes|compare[&open=1]
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.has("new") && S.docs[+h.get("new")]) S.newId = +h.get("new");
     if (h.has("rung") && S.rungs.some((r) => r.id === h.get("rung"))) S.rung = h.get("rung");
     if (["brief", "changes", "compare"].includes(h.get("tab"))) S.tab = h.get("tab");
+    S.openAll = h.get("open") === "1";      // &open=1: every section expanded (review, screenshots)
     if (S.newId !== null) S.webMode = defaultWebMode(S.newId);
     if (S.newId !== null) await loadRuns();
   } catch (e) { toast("Could not reach the server: " + e.message); }

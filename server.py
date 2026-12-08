@@ -139,6 +139,18 @@ def context(new_id):
     return new, recent, ids
 
 
+def report_args(new_id):
+    """(new document, keyword arguments for fedwatch/report.py), shared by the brief in the app and the PDF/Markdown."""
+    new, recent, _ = context(new_id)
+    diff = compute_diff(new.text, recent[0].text) if recent else None
+    return new, dict(recent=[rag.available(r) for r in recent], rate_path=rag.rate_path(STATE["docs"]),
+                     diff=diff, prior=recent[0] if recent else None, recent_docs=recent,
+                     corpus=[d for d in STATE["docs"] if (d.date, d.doc_type) not in NOT_A_PRIOR])
+
+
+BRIEF_CACHE = {}   # (doc id, rung, seconds, tokens) of a saved run -> display extras; a re-run has a new key
+
+
 def for_display(res, new_id):
     """A copy of a saved run with display-only extras; the saved run and what the model received are unchanged:
     - code_changes[*].view: the changed sentences of each chunk (fedwatch/evidence.py)
@@ -160,6 +172,19 @@ def for_display(res, new_id):
             precs.append(dict(p, outcome_true=o, outcome_true_text=report._true_outcome_text(o),
                               outcome_saved_text=report._saved_if_different(p.get("outcome") or {}, o)))
         out["note"] = dict(note, precedents=precs)
+    key = (new_id, res.get("rung"), res.get("seconds"), res.get("tokens_in"), res.get("tokens_out"))
+    if note and key in BRIEF_CACHE:
+        out["brief"] = BRIEF_CACHE[key]
+    elif note:  # the same code-only extras as the PDF: other releases of other types, wording history
+        try:
+            new, args = report_args(new_id)
+            B = report.brief(new, dict(res, _released=rag.available(new)), "", STATE["settings"]["model"], **args)
+            out["brief"] = dict(said=B["said"], said_docs=B["said_docs"], said_note=B["said_note"],
+                                history=[dict(h, versions=[list(v) for v in h["versions"]]) for h in B["history"]],
+                                cost=B["cost"])
+            BRIEF_CACHE[key] = out["brief"]
+        except Exception:                               # noqa: BLE001  display extras only
+            pass
     return out
 
 
@@ -246,12 +271,8 @@ class Handler(BaseHTTPRequestHandler):
                     from fedwatch import report
                 except ImportError:
                     return self._send(500, {"error": "PDF export needs reportlab: run  pip install reportlab  and restart."})
-                new, recent, _ = context(new_id)
-                diff = compute_diff(new.text, recent[0].text) if recent else None
+                new, args = report_args(new_id)
                 name = dict(LADDER).get(rung, rung).removeprefix("+ ")
-                args = dict(recent=[rag.available(r) for r in recent], rate_path=rag.rate_path(STATE["docs"]),
-                            diff=diff, prior=recent[0] if recent else None, recent_docs=recent,
-                            corpus=[d for d in STATE["docs"] if (d.date, d.doc_type) not in NOT_A_PRIOR])
                 base = f"fedwatch_{rag.available(new)}_{new.doc_type}_{rung}"
                 if q.get("fmt") == "md":
                     md = report.build_markdown(new, dict(res, _released=rag.available(new)), name,
