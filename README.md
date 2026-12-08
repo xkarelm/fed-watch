@@ -2,7 +2,7 @@
 
 Fed-Watch reads each FOMC release next to the previous release of the same type. Code finds every changed sentence, and the model tags each change hawkish, dovish or neutral relative to the previous release. The analyst reviews the brief and makes the call. The shipped version is **v5-lite**.
 
-[Deck (PDF)](docs/FedWatch_deck_final.pdf) · Video: *link to come*
+[Deck (PDF)](docs/FedWatch_deck_final.pdf) · [1-slide pitch (PDF)](docs/FedWatch_pitch.pdf) · Video: *link to come*
 
 ## Architecture
 
@@ -124,7 +124,7 @@ The final runs (156 notes) cost $4.91. Earlier runs without the recent context a
 | `eval.py` | evaluation and free rescoring |
 | `data/` | corpus, answer keys (`labels/`), saved demo runs, downloader |
 | `results/` | saved runs and scores; `summary_final.md` has the official tables |
-| `docs/` | [deck (PDF)](docs/FedWatch_deck_final.pdf), impact model |
+| `docs/` | [deck (PDF)](docs/FedWatch_deck_final.pdf), [1-slide pitch (PDF)](docs/FedWatch_pitch.pdf), impact model |
 | `tests/` | rate-path and recent-context tests |
 
 Team: Sacha Elalouf · Karel Moryoussef · Ana Cioata · Ghadi Ghaddaf
