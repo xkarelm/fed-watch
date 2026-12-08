@@ -13,7 +13,7 @@ Fed-Watch helps a rates strategist brief the desk after a Federal Open Market Co
 On macOS or Linux, use Python 3.11 and a GitHub account with repository access.
 
 ```bash
-git clone https://github.com/DoubleG1999/fed-watch.git
+git clone https://github.com/xkarelm/fed-watch.git
 cd fed-watch
 python3 -m venv .venv
 source .venv/bin/activate
@@ -36,6 +36,6 @@ python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx --out scrat
 
 [Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes and prompts per version](rungs/)
 
-Each rung's exact prompt is rungs/<rung>/prompt.md; diff two files to see what a rung adds.
+Each rung's exact prompt is `rungs/<rung>/prompt.md`; diff two files to see what a rung adds.
 
 The early Streamlit prototypes of v0 to v2 were removed from the tree; they remain in git history (folders `v0/` to `v2/` in commit `f93ed8a`).
