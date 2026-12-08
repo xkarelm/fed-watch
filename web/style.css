@@ -372,17 +372,19 @@ details.full > p { color: var(--ink-2); font-size: 13px; }
 .sec .rt { align-self: center; }
 .rows { border-top: 1px solid var(--line); }
 .crow { border-bottom: 1px solid var(--line); }
-.crow > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 88px minmax(0, 32%) minmax(0, 1fr) 12px;
-  column-gap: 12px; row-gap: 4px; align-items: baseline; padding: 11px 4px; }
-.crow > summary::-webkit-details-marker { display: none; }
-.crow > summary::after, .fold > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; align-self: center; }
-.crow[open] > summary::after, .fold[open] > summary::before { transform: rotate(45deg); }
-.crow > summary:hover { background: var(--panel); }
-.crow .chg-tag { justify-self: start; white-space: nowrap; }
-.crow .ct { font-weight: 600; font-size: 14px; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.crow .cw { font-size: 13px; color: var(--ink-2); line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
+.crow > summary, .fold > summary { list-style: none; cursor: pointer; display: block; }
+.crow > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+.crow > summary::marker, .fold > summary::marker { content: ""; }
+.crow-h { display: flex; align-items: baseline; gap: 12px; padding: 11px 4px; }
+.crow > summary:hover .crow-h, .fold > summary:hover .fold-h { background: var(--panel); }
+.crow-h .chg-tag { flex: 0 0 auto; min-width: var(--tagw, 88px); white-space: nowrap; text-align: center; box-sizing: border-box; }
+.crow-h .ct { flex: 0 0 30%; min-width: 0; font-weight: 600; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.crow-h .cw { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; overflow-wrap: anywhere; }
+.chev { flex: 0 0 auto; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s; align-self: center; margin: 0 4px; }
+.crow[open] .crow-h .chev, .fold[open] .fold-h .chev { transform: rotate(45deg); }
 .crow .cw .sep { color: var(--faint); }
-.cbody { padding: 0 4px 16px 104px; }
+.cbody { padding: 0 4px 16px calc(var(--tagw, 88px) + 16px); }
 .cbody .sh-what { margin-top: 2px; }
 .sub-h { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
 .hv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; }
@@ -394,9 +396,7 @@ details.full > p { color: var(--ink-2); font-size: 13px; }
 
 .folds { margin-top: 30px; border-top: 1px solid var(--line); }
 .fold { border-bottom: 1px solid var(--line); }
-.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 13px 4px; }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary:hover { background: var(--panel); }
+.fold-h { display: flex; align-items: center; gap: 10px; padding: 13px 4px; }
 .fold .ft { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .fold .fc { font-family: var(--mono); font-size: 11.5px; color: var(--muted); background: var(--raise); border-radius: 999px; padding: 0 7px; }
 .fb { padding: 2px 4px 20px 24px; }
@@ -421,10 +421,20 @@ details.full > p { color: var(--ink-2); font-size: 13px; }
 .cmp .flag { font-size: 11px; padding: 1px 7px; }
 .cmp td.nil { color: var(--faint); }
 @media (max-width: 900px) {
-  .crow > summary { grid-template-columns: 88px minmax(0, 1fr) 12px; }
-  .crow .cw { grid-column: 2 / 3; }
+  .crow-h { flex-wrap: wrap; }
+  .crow-h .ct { flex: 1 1 0; }
+  .crow-h .cw { flex: 1 1 100%; padding-left: calc(var(--tagw, 88px) + 12px); }
   .cbody { padding-left: 4px; }
   .made-grid { grid-template-columns: 1fr; }
 }
 .cmp th .th-sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
 .said-q > .nil, .said-q .nil { font-size: 12px; }
+
+/* "Other releases said": the statement anchor first */
+.anchor { margin: 4px 0 18px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); }
+.anchor-t { font-size: 13.5px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+.anchor-t a { color: var(--ink); }
+.anchor-t.others { margin-top: 6px; }
+.anchor > p.nil { margin: 0 0 4px; font-size: 12.5px; }
+.anchor-row { margin-top: 12px; }
+.newinfo { font-size: 12.5px; color: var(--warn); }

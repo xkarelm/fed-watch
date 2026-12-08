@@ -6,6 +6,8 @@ Both formats follow the app's Brief tab, in the same order for every rung (a sec
                         (quotes, coverage, cost, seconds)
   2. What changed       one row per policy change: tag | short title | only the words that changed; routine edits as a count
   3. What it means, Precedents [v4], Outside context [v3], What the other releases said, Unchanged
+                        (other releases: minutes and press conferences first show, per change, the best-matching sentence
+                        of the statement they are read with, or "not in the statement: new information"; code only)
   4. How this was made  checks in code, self-check and escalation, model, tokens, cost, run trace, limits
   Appendix              each change in full: why, before/after sentences, wording history over the last 3 releases
 Everything shown comes from the saved run and from code (diff, sentence matching); nothing is generated at export time.
@@ -188,11 +190,114 @@ def _context_docs(new, corpus):
     return [d for d in (pick(t) for t in CONTEXT_TYPES if t != new.doc_type) if d is not None]
 
 
-def _other_releases(rows, diff, new, corpus):
+ANCHOR_MIN = 2.5        # BM25 score of the best statement sentence below which a change is "not in the statement"
+ANCHOR_SHARED = 3       # ... and at least this many shared search words
+ANCHOR_COVER = 0.5      # ... and the change's wording covers this share of the sentence (idf-weighted)
+
+
+def _stem(w: str) -> str:
+    """Light suffix stripping for the anchor match only ("raised" / "raise", "hikes" / "hike"); retrieval is unchanged."""
+    for suf in ("ing", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[: -len(suf)]
+            break
+    return w[:-1] if w.endswith("e") and len(w) > 4 else w
+
+
+_IDF = {}
+
+
+def _archive_idf(corpus) -> dict:
+    """idf over the whole archive (the same BM25 tokens as fedwatch/rag.py), by stem; computed once per corpus."""
+    from . import rag
+    key = (len(corpus or []), max((d.date for d in corpus or []), default=""))
+    if key not in _IDF:
+        idf = {}
+        for w, v in rag.Index(list(corpus or [])).idf.items():
+            idf[_stem(w)] = min(v, idf.get(_stem(w), v))      # a stem is as common as its most common form
+        _IDF.clear()
+        _IDF[key] = idf
+    return _IDF[key]
+
+
+def _anchor_statement(new, corpus):
+    """The FOMC statement a minutes or press-conference release is read with: the same meeting's statement if it was
+    public (minutes: weeks later; press conference: same day, 2:00 p.m. before 2:30 p.m.), else the latest statement
+    public before the release. None for a statement (it keeps the latest minutes and press conference)."""
+    if new.doc_type == "statement":
+        return None
+    from .rag import available
+    rel = available(new)
+    pool = [d for d in (corpus or []) if d.doc_type == "statement" and d is not new
+            and (available(d) < rel or (new.doc_type == "presser" and available(d) == rel))]
+    same = [d for d in pool if d.date == new.date]
+    return same[0] if same else max(pool, key=available, default=None)
+
+
+def _query(r, by_id):
+    from . import rag
+    chs = [by_id[i] for i in r["ids"] if i in by_id]
+    if chs:
+        return rag.query_for(chs[0])
+    return (r["pairs"][0].get("new") or r["pairs"][0].get("old") or ""), ""
+
+
+def _anchor(rows, diff, new, corpus):
+    """For each policy change: the best-matching sentence of the anchor statement (BM25 over its sentences, idf from
+    the statement and the other context releases; code only, nothing is sent to the model), or None below the
+    threshold ("not in the statement: new information")."""
+    import math
+    from collections import Counter
+    from . import rag
+    st = _anchor_statement(new, corpus)
+    material = [r for r in rows if not r["housekeeping"]]
+    if st is None or not material:
+        return None
+    full = _archive_idf(corpus)
+    from .evidence import split_sentences as display_sentences      # keeps "Beth M. Hammack" in one sentence
+    boiler = re.compile(r"^(For release|Federal Reserve issues|Implementation Note|For media inquiries)", re.I)
+    sents = [x for x in display_sentences(st.text) if len(x.split()) >= 6 and not boiler.match(x)]
+    toks = [Counter(_stem(w) for w in rag.tokens(x)) for x in sents]
+    idf = full
+    avg = (sum(sum(t.values()) for t in toks) / len(toks)) if toks else 1.0
+    k1, b = 1.5, 0.75
+    by_id = {c["id"]: c for c in (diff or {}).get("changes", [])}
+    items = []
+    for r in material:
+        # the changed sentences shown for this change (both sides), not the whole passage: a focused query
+        q = " ".join(x for p in r["pairs"] for x in (p.get("new"), p.get("old")) if x).replace("\u2026", " ")
+        qt = {_stem(w) for w in (rag.tokens(q) or rag.tokens(_query(r, by_id)[0]))}
+        best = (0.0, 0.0, None, [])
+        for x, tf in zip(sents, toks):
+            dl = sum(tf.values())
+            sc = sum(idf.get(w, math.log(2)) * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * dl / avg))
+                     for w in qt if w in tf)
+            cover = sum(idf.get(w, 0) for w in set(tf) & qt) / (sum(idf.get(w, 0) for w in tf) or 1)
+            if sc > best[0]:
+                best = (sc, cover, x, sorted(set(tf) & qt, key=lambda w: -idf.get(w, 0)))
+        sc, cover, x, shared = best
+        if x:   # show the statement's own words, not their stems
+            words = {}
+            for w in rag.tokens(x):
+                if _stem(w) in qt:
+                    words.setdefault(_stem(w), w)
+            shared = [words[w] for w in shared if w in words]
+        ok = sc >= ANCHOR_MIN and cover >= ANCHOR_COVER and len(shared) >= ANCHOR_SHARED
+        items.append(dict(n=r["n"], topic=r["topic"], tag=r["tag"], score=round(sc, 2), cover=round(cover, 2),
+                          sentence=_clip(x, 300) if ok else None, shared=shared[:6] if ok else [],
+                          checked=bool(ok and rag.canon(x) in rag.canon(st.text))))
+    same = st.date == new.date
+    title = f"{'This meeting’s statement' if same else 'Latest statement'} ({_short_date(st.date)})"
+    note = ("The statement is released at 2:00 p.m., before the press conference at 2:30 p.m."
+            if new.doc_type == "presser" and st.date == new.date else "")
+    return dict(title=title, date=st.date, url=st.source_url, items=items, note=note, doc=st)
+
+
+def _other_releases(rows, diff, new, corpus, skip=None):
     """For each material change: the top 1-2 passages in the latest release of each other type (BM25, code only).
     Returns (items, searched documents). Nothing here calls a model."""
     from . import rag
-    docs = _context_docs(new, corpus)
+    docs = [d for d in _context_docs(new, corpus) if d is not skip]     # the anchor statement is shown on its own
     material = [r for r in rows if not r["housekeeping"]]
     if not docs or not material:
         return [], docs
@@ -328,7 +433,10 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
     for r in rows:
         r["words"] = _segments(r["pairs"])
 
-    said, said_docs = _other_releases(rows, diff, new, corpus)
+    anchor = _anchor(rows, diff, new, corpus)
+    said, said_docs = _other_releases(rows, diff, new, corpus, skip=anchor["doc"] if anchor else None)
+    if anchor:
+        anchor = {k: v for k, v in anchor.items() if k != "doc"}
 
     esc = note.get("escalation") or run.get("escalation") or {}
     reasons = list(esc.get("reasons") or [])
@@ -399,7 +507,7 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
         said_note=("A press conference may use the statement from the same day: the statement is released at 2:00 p.m., "
                    "before the press conference at 2:30 p.m.")
                   if any(d.doc_type == "statement" and _avail(d) == released for d in said_docs) else "",
-        bottom=bottom, rows=rows, said=said, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
+        bottom=bottom, rows=rows, said=said, anchor=anchor, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
                                                                     _avail(d)) for d in said_docs],
         history=_wording_history(material, code, new, recent_docs),
         precedents=precedents, context=context, checks=checks, chips=chips,
@@ -538,8 +646,18 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
             L.append(f"- {_md(c['claim'])} “{_md(c['quote'])}” ({src})"
                      + ("" if c["checked"] else " *(quote not found in source)*"))
         L.append("")
+    an = B["anchor"]
+    if B["said"] or (an and an["items"]):
+        L += ["## What the other releases said", ""]
+    if an and an["items"]:
+        t = f"[{an['title']}]({an['url']})" if an.get("url") else an["title"]
+        L += [f"### {t}", "", "*Found by code; not used for the call.*" + (f" *{an['note']}*" if an["note"] else ""), ""]
+        for it in an["items"]:
+            L.append(f"- **{_md(it['topic'])}** ({it['tag'].capitalize()}): "
+                     + (f"\u201c{_md(it['sentence'])}\u201d" if it["sentence"] else "*Not in the statement: new information*"))
+        L.append("")
     if B["said"]:
-        L += ["## What the other releases said", "",
+        L += (["### Other releases", ""] if an and an["items"] else []) + [
               "*Retrieved by code; not used for the call.* Searched: " + "; ".join(B["said_docs"]) + ".", ""]
         for it in B["said"]:
             L += [f"**{_md(it['topic'])}** ({it['tag'].capitalize()})", ""]
@@ -821,8 +939,18 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
             ver = "" if c["checked"] else f' <font color="{WARN}">(quote not found in source)</font>'
             story.append(P(f"&bull; {e(c['claim'])} <i>“{e(c['quote'])}”</i>{ver} [{src}]", S["body"]))
             story.append(Spacer(1, 3))
+    an = B["anchor"]
+    if an and an["items"]:
+        t = f'<link href="{e(an["url"])}" color="#2563EB">{e(an["title"])}</link>' if an.get("url") else e(an["title"])
+        lead = [section("What the other releases said"), P(f"<b>{t}</b>", S["h2"]),
+                P("<b>Found by code; not used for the call.</b>" + (f" {e(an['note'])}" if an["note"] else ""), S["intro"]),
+                Spacer(1, 4)]
+        rows = [[P(f"{tag_html(it['tag'])}<br/><b>{e(it['topic'])}</b>", S["body"]),
+                 P(f"<i>“{e(it['sentence'])}”</i>" if it["sentence"]
+                   else f'<font color="{WARN}">Not in the statement: new information</font>', S["body"])] for it in an["items"]]
+        story.append(KeepTogether(lead + [grid(rows, [1.75 * inch, W - 1.75 * inch], header=False)]))
     if B["said"]:
-        lead = [section("What the other releases said"),
+        lead = [P("Other releases", S["h2"]) if an and an["items"] else section("What the other releases said"),
                 P("<b>Retrieved by code; not used for the call.</b> Searched: " + e("; ".join(B["said_docs"])) + "."
                   + (f" {e(B['said_note'])}" if B["said_note"] else ""), S["intro"]), Spacer(1, 4)]
         cw = [1.75 * inch, W - 1.75 * inch]
