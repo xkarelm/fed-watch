@@ -83,8 +83,6 @@ In the app, pick a release and a rung. Saved runs load instantly. **Run** makes 
 
 From [`results/summary_final.md`](results/summary_final.md): one run per pair; final runs with the recent Fed context for every rung from v1 (v0 from `results/*_v0_json/`). Cost ($ per note) and seconds are medians per note. Flagged = mixed meetings flagged / clear meetings flagged.
 
-The video was recorded on an earlier run (6 of 9 calls); final numbers are here.
-
 | Built on (14 pairs + 3 controls) | Changes found | Each change tagged right | Meeting verdict right | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|
 | v0 | 0/48 | n/a | 6/17 | n/a | 0.005 | 5.1 | |
