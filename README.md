@@ -2,7 +2,7 @@
 
 Fed-Watch reads each FOMC release next to the previous release of the same type. Code finds every changed sentence, and the model tags each change hawkish, dovish or neutral relative to the previous release. The analyst reviews the brief and makes the call. The shipped version is **v5-lite**.
 
-[Deck (PDF)](docs/FedWatch_deck_final.pdf) · [1-slide pitch (PDF)](docs/FedWatch_pitch.pdf) · Video: *link to come*
+[Deck (PDF)](docs/FedWatch_deck_final.pdf) · [1-slide pitch (PDF)](docs/FedWatch_pitch.pdf)
 
 ## Architecture
 
