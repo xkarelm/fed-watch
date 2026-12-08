@@ -46,11 +46,15 @@ def _escalate(note, extra, res):
     return decide(note, extra.get("quotes"), getattr(res.llm, "truncated", False), len(cov.get("missing") or []))
 
 
-def run_v5(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, **llm_kwargs):
+def run_v5(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, context=None,
+           **llm_kwargs):
     # same input as the base rung; the system prompt is this rung's own (rungs/v5 or rungs/v5lite/prompt.txt,
     # the base prompt with the SELF-CHECK rules A-F before its output format)
-    r = (P.run_v4(new, prior, corpus=corpus or [], recent=recent, prompt="v5", **llm_kwargs) if base == "v4"
-         else P.run_v2(new, prior, recent=recent, prompt="v5lite", **llm_kwargs))
+    if context is None:                        # the recent Fed context, as for every rung from v1
+        from . import context as ctxmod
+        context = ctxmod.recent_context(corpus or [], new)
+    r = (P.run_v4(new, prior, corpus=corpus or [], recent=recent, prompt="v5", context=context, **llm_kwargs)
+         if base == "v4" else P.run_v2(new, prior, recent=recent, prompt="v5lite", context=context, **llm_kwargs))
     r.version = "v5" if base == "v4" else "v5lite"
     note = (r.extra or {}).get("note")
     if not compute_diff(new.text, prior.text)["changes"]:   # nothing changed: answered by code, nothing to escalate

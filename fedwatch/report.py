@@ -174,20 +174,15 @@ def _wording_history(material, code, new, recent_docs, k=3):
     return out
 
 
-CONTEXT_TYPES = ("statement", "minutes", "presser")
 EVAL_NOTE = "Not covered by the evaluation (statements only)."
 
 
 def _context_docs(new, corpus):
-    """The latest release of EACH OTHER type that was public before this release
-    (statement -> minutes + press conference; minutes -> statement + press conference; press conference -> statement + minutes)."""
-    from .rag import available
-    rel = available(new)
-    # a press conference starts after the same day's statement (2:30 vs 2:00 p.m.), so that statement was already public
-    pool = [d for d in (corpus or []) if available(d) < rel
-            or (new.doc_type == "presser" and d.doc_type == "statement" and available(d) == rel)]
-    pick = lambda t: max((d for d in pool if d.doc_type == t), key=available, default=None)
-    return [d for d in (pick(t) for t in CONTEXT_TYPES if t != new.doc_type) if d is not None]
+    """The latest release of each other type published before this release: fedwatch/context.py, the same access
+    function the rungs use (statement -> minutes + press conference; minutes -> statement + press conference;
+    press conference -> same-day statement + minutes)."""
+    from .context import recent_context
+    return recent_context(corpus, new)
 
 
 ANCHOR_MIN = 2.5        # BM25 score of the best statement sentence below which a change is "not in the statement"
@@ -221,17 +216,12 @@ def _archive_idf(corpus) -> dict:
 
 
 def _anchor_statement(new, corpus):
-    """The FOMC statement a minutes or press-conference release is read with: the same meeting's statement if it was
-    public (minutes: weeks later; press conference: same day, 2:00 p.m. before 2:30 p.m.), else the latest statement
-    public before the release. None for a statement (it keeps the latest minutes and press conference)."""
+    """The FOMC statement a minutes or press-conference release is read with: the statement in its recent Fed context
+    (the same meeting's statement for minutes; the same-day 2:00 p.m. statement for a press conference). None for a
+    statement (it keeps the latest minutes and press conference)."""
     if new.doc_type == "statement":
         return None
-    from .rag import available
-    rel = available(new)
-    pool = [d for d in (corpus or []) if d.doc_type == "statement" and d is not new
-            and (available(d) < rel or (new.doc_type == "presser" and available(d) == rel))]
-    same = [d for d in pool if d.date == new.date]
-    return same[0] if same else max(pool, key=available, default=None)
+    return next((d for d in _context_docs(new, corpus) if d.doc_type == "statement"), None)
 
 
 def _query(r, by_id):

@@ -11,6 +11,9 @@ RULES
 6. Separate what the documents say (facts) from what you infer (interpretation). Label inferences as such.
 7. If something cannot be told from the two documents (for example, market pricing or the size of a move), write "Cannot tell from these documents." Do not guess numbers.
 
+RECENT FED CONTEXT
+The message may also contain RECENT FED CONTEXT, selected by code: the latest release of each other type (statement, minutes, press conference) published before this release, as whole documents or as passages R1, R2, ... matched to the changes. Use it only as background, for example to see whether a change was already signalled or explained there. It is not part of the comparison: never list it as a change, and keep every tag and the overall lean relative to the PRIOR release of the same type. If you rely on it, you may add one extra key "recent": [{"passage": "R1", "quote": "exact words from it, under 25 words", "note": "one sentence on how it bears on a change"}]; code checks each quote.
+
 OUTPUT FORMAT
 Return ONLY one JSON object. No markdown, no code fences, no text before or after. Exactly these keys:
 {

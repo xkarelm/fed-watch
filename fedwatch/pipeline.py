@@ -5,6 +5,7 @@ import json
 import os
 import re
 
+from . import context as ctxmod
 from .diff import compute_diff, coverage, format_for_prompt, verify_phrases, verify_quotes
 from .llm import LLMResult, call_llm
 
@@ -116,6 +117,7 @@ def parse_note(text: str):
     n["implications"] = [i if isinstance(i, dict) else {"text": str(i), "assumption": ""}
                          for i in (n.get("implications") or [])]
     n["context"] = [c for c in (n.get("context") or []) if isinstance(c, dict)]
+    n["recent"] = [c for c in (n.get("recent") or []) if isinstance(c, dict)]
     a = n.get("arguments") if isinstance(n.get("arguments"), dict) else {}
     n["arguments"] = {k: [x for x in (a.get(k) or []) if isinstance(x, str)] for k in ("for", "against")}
     n["partial"] = partial
@@ -140,25 +142,45 @@ def _block(tag: str, d: Doc) -> str:
     return f"<{tag} type=\"{d.doc_type}\" date=\"{d.date}\"{who}>\n{d.text.strip()}\n</{tag}>"
 
 
-def run_v1(new: Doc, prior: Doc, recent=None, **llm_kwargs) -> RunResult:
-    """v1: same model, a detailed prompt, and the full text of the newest, prior and up to two earlier documents.
+def _with_context(block: str) -> str:
+    return block + "\n\n" if block else ""
+
+
+def _recent_step(items, docs, kind: str) -> tuple:
+    if not docs:
+        return ("Recent Fed context", "none: no other release type published before this one")
+    names = ", ".join(f"{d.doc_type} {d.date}" for d in docs)
+    if kind == "documents":
+        return ("Recent Fed context", f"done in code: {names} (whole texts, {' + '.join(str(x['words']) for x in items)} words)")
+    return ("Recent Fed context", f"done in code (BM25 over {names}): {len(items)} passages for the changes")
+
+
+def run_v1(new: Doc, prior: Doc, recent=None, context=None, **llm_kwargs) -> RunResult:
+    """v1: same model, a detailed prompt, and the full text of the newest, prior and up to two earlier documents,
+    plus the recent Fed context (the latest release of each other type, whole texts cut at about 3,000 words).
     The model must find the differences itself - no code-computed diff until v2."""
     earlier = [d for d in (recent or [])[1:3]]
+    cblock, citems = ctxmod.documents_block(new, context or [])
     user = (_block("newest_document", new) + "\n\n" + _block("prior_document", prior) +
             "".join("\n\n" + _block("earlier_document", d) for d in earlier) +
-            "\n\nWrite the macro note for the NEWEST document, following the rules and format.")
+            "\n\n" + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)   # the gateway counts hidden reasoning as output
     system = load_prompt("v1")
     res = call_llm(system, user, **llm_kwargs)
     words = " + ".join(str(_words(d.text)) for d in [new, prior] + earlier)
     steps = [("Fetch documents", f"done (newest, prior and {len(earlier)} earlier: {words} words pasted in)"),
              ("Diff vs prior", "model compares by reading (code diff arrives at v2)"),
+             _recent_step(citems, context or [], "documents"),
              ("Retrieve context", "not available until v4"),
              ("Draft note", f"done ({res.mode})")]
     # Measured for scoring only (v1 does not enforce it): are the note's quotes in the documents?
     nt = parse_note(res.text)
+    rq = ctxmod.check_quotes(nt, citems)
+    if rq:
+        steps.append(("Check recent-context quotes", f"done in code: {rq['ok']}/{rq['total']} found in their documents"))
     return RunResult("v1", system, user, res, steps,
-                     dict(note=nt, quotes=check_note(res.text, nt, new.text, prior.text, *[d.text for d in earlier])))
+                     dict(note=nt, quotes=check_note(res.text, nt, new.text, prior.text, *[d.text for d in earlier]),
+                          recent=ctxmod.view(citems), rctx=rq))
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +231,7 @@ def attach_history(nt, hist: dict):
             c["history"] = "; ".join(dict.fromkeys(notes))
 
 
-def run_v2(new: Doc, prior: Doc, recent=None, prompt: str = "v2", **llm_kwargs) -> RunResult:
+def run_v2(new: Doc, prior: Doc, recent=None, prompt: str = "v2", context=None, **llm_kwargs) -> RunResult:
     """v2: same model, but the exact work (diff, quote check, coverage check) is done by code.
     prompt: the rung folder whose prompt.txt is sent (v5lite sends v2's input with its own prompt)."""
     system = load_prompt(prompt)
@@ -231,22 +253,29 @@ def run_v2(new: Doc, prior: Doc, recent=None, prompt: str = "v2", **llm_kwargs) 
         return RunResult("v2", system, "(no model call)", res, steps,
                          dict(note=nt0, diff=d, quotes=dict(total=0, ok=0, bad=[]), cover=coverage(txt, d)))
     hist = wording_history(d, recent or [prior])
+    cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) +
-            "\n</change_list>\n\nWrite the macro note for the NEWEST document, following the rules and format.")
+            "\n</change_list>\n\n" + _with_context(cblock) +
+            "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)   # the gateway counts hidden reasoning as output
     res = call_llm(system, user, **llm_kwargs)
     nt = parse_note(res.text)
     attach_history(nt, hist)
     q = check_note(res.text, nt, new.text, prior.text)
     cov = coverage(res.text, d)
+    rq = ctxmod.check_quotes(nt, citems)
     steps = [("Fetch documents", f"done ({_words(new.text)} + {_words(prior.text)} words)"),
              ("Diff vs prior", diff_step),
              ("Wording history", f"done in code over the last {len(recent or [prior])} releases: {len(hist)} changes annotated"),
+             _recent_step(citems, context or [], "passages"),
              ("Retrieve context", "not available until v4"),
              ("Draft note", f"done ({res.mode})"),
              ("Check quotes", f"done in code: {q['ok']}/{q['total']} verbatim" if q else "skipped: note could not be parsed"),
              ("Check coverage", f"done in code: {cov['cited']}/{cov['total']} changes addressed")]
-    return RunResult("v2", system, user, res, steps, dict(note=nt, diff=d, quotes=q, cover=cov))
+    if rq:
+        steps.append(("Check recent-context quotes", f"done in code: {rq['ok']}/{rq['total']} found in their passages"))
+    return RunResult("v2", system, user, res, steps, dict(note=nt, diff=d, quotes=q, cover=cov,
+                                                          recent=ctxmod.view(citems), rctx=rq))
 
 
 # ---------------------------------------------------------------------------
@@ -271,16 +300,19 @@ def recent_docs(corpus, new: Doc, k: int = 3):
 
 
 def run_rung(rung: str, new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, corpus=None,
-             recent=None, **kw) -> RunResult:
+             recent=None, context=None, **kw) -> RunResult:
+    """context: the recent Fed context (fedwatch/context.py); computed here from the corpus when not given."""
     if rung == "v0":
         return run_v0(new, **kw)
+    if context is None:
+        context = ctxmod.recent_context(corpus or [], new)
     if rung == "v1":
-        return run_v1(new, prior, recent=recent, **kw)
+        return run_v1(new, prior, recent=recent, context=context, **kw)
     if rung == "v3":
-        return run_v3(new, prior, web_mode=web_mode, search_keys=search_keys, recent=recent, **kw)
+        return run_v3(new, prior, web_mode=web_mode, search_keys=search_keys, recent=recent, context=context, **kw)
     if rung == "v4":
-        return run_v4(new, prior, corpus=corpus or [], recent=recent, **kw)
-    return run_v2(new, prior, recent=recent, **kw)
+        return run_v4(new, prior, corpus=corpus or [], recent=recent, context=context, **kw)
+    return run_v2(new, prior, recent=recent, context=context, **kw)
 
 
 # ---------------------------------------------------------------------------
@@ -325,12 +357,13 @@ def _plan_queries(new: Doc, d: dict, **llm_kwargs):
     return (qs[:3] or fallback), res, not qs
 
 
-def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recent=None, **llm_kwargs) -> RunResult:
+def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recent=None, context=None,
+           **llm_kwargs) -> RunResult:
     import time as _time
     from . import websearch
     d = compute_diff(new.text, prior.text)
     if not d["changes"]:
-        r = run_v2(new, prior, recent=recent, **llm_kwargs)
+        r = run_v2(new, prior, recent=recent, context=context, **llm_kwargs)
         r.version = "v3"
         r.steps.insert(2, ("Web search", "skipped: no differences to explain"))
         return r
@@ -358,9 +391,10 @@ def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recen
         blocks.append(f'<web_source n="{s["n"]}" domain="{s["domain"]}" date="{s.get("date") or "unknown"}" '
                       f'title="{s.get("title", "").replace(chr(34), "")}">\n{body}\n</web_source>')
     hist = wording_history(d, recent or [prior])
+    cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) + "\n</change_list>\n\n"
             "<web_sources>\n" + ("\n\n".join(blocks) or "(no usable web sources were found)") + "\n</web_sources>\n\n"
-            "Write the macro note for the NEWEST document, following the rules and format.")
+            + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)
     system = load_prompt("v3")
     res = call_llm(system, user, **llm_kwargs)
@@ -386,6 +420,7 @@ def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recen
                        estimated=getattr(res, "estimated", False) or getattr(plan, "estimated", False))
     steps = [("Fetch documents", f"done ({_words(new.text)} + {_words(prior.text)} words)"),
              ("Diff vs prior", diff_step),
+             _recent_step(citems, context or [], "passages"),
              ("Plan searches", ("model proposed " if not used_fallback else "fallback queries: ") + "; ".join(queries)),
              ("Web search", search_status),
              ("Retrieve context", "not available until v4"),
@@ -396,7 +431,11 @@ def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recen
     web_view = dict(provider=web["provider"], mode=web_mode, cutoff=cutoff, queries=queries,
                     sources=[{k: s.get(k) for k in ("n", "title", "url", "domain", "date", "official")} for s in src],
                     dropped=web["dropped"], errors=web["errors"])
-    return RunResult("v3", system, user, merged, steps, dict(note=nt, diff=d, quotes=q, cover=cov, web=web_view, ctx=ctx))
+    rq = ctxmod.check_quotes(nt, citems)
+    if rq:
+        steps.append(("Check recent-context quotes", f"done in code: {rq['ok']}/{rq['total']} found in their passages"))
+    return RunResult("v3", system, user, merged, steps, dict(note=nt, diff=d, quotes=q, cover=cov, web=web_view, ctx=ctx,
+                                                             recent=ctxmod.view(citems), rctx=rq))
 
 
 # ---------------------------------------------------------------------------
@@ -422,14 +461,15 @@ def _doc_index(corpus, d: Doc):
     return None
 
 
-def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", **llm_kwargs) -> RunResult:
+def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", context=None,
+           **llm_kwargs) -> RunResult:
     """prompt: the rung folder whose prompt.txt is sent (v5 sends v4's input with its own prompt)."""
     import time as _time
     from . import rag
     corpus = corpus or []
     d = compute_diff(new.text, prior.text)
     if not d["changes"]:
-        r = run_v2(new, prior, recent=recent, **llm_kwargs)
+        r = run_v2(new, prior, recent=recent, context=context, **llm_kwargs)
         r.version = "v4"
         r.steps.insert(2, ("Retrieve history", "skipped: no differences to look up"))
         return r
@@ -458,9 +498,10 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", *
 
     blocks = "\n\n".join(_passage_block(h["n"], h, h["outcome"]) for h in passages)
     hist = wording_history(d, recent or [prior])
+    cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) + "\n</change_list>\n\n"
             "<archive_passages>\n" + (blocks or "(no passages found before this release)") + "\n</archive_passages>\n\n"
-            "Write the macro note for the NEWEST document, following the rules and format.")
+            + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)
     system = load_prompt(prompt)
     res = call_llm(system, user, **llm_kwargs)
@@ -490,6 +531,7 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", *
                                   f"{cutoff}): {len(passages)} passages for {len(queries)} changes"
                                   + (f"; index built in {t_index:.1f}s" if t_index > 0.5 else "")),
              ("Attach outcomes", f"done in code from {len(idx.path)} statements' rate decisions"),
+             _recent_step(citems, context or [], "passages"),
              ("Draft note", f"done ({res.mode})"),
              ("Check quotes", f"done in code: {q['ok']}/{q['total']} verbatim in the documents" if q else "skipped: note could not be parsed"),
              ("Check history quotes", f"done in code: {hist['ok']}/{hist['total']} found in their passages" if hist else "skipped"),
@@ -498,5 +540,9 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", *
                     passages=[dict(n=h["n"], date=h["date"], type=h["type"], speaker=h.get("speaker", ""),
                                    url=h.get("url", ""), score=h["score"], change=h["for"], outcome=h["outcome"],
                                    preview=h["text"][:220]) for h in passages])
+    rq = ctxmod.check_quotes(nt, citems)
+    if rq:
+        steps.append(("Check recent-context quotes", f"done in code: {rq['ok']}/{rq['total']} found in their passages"))
     return RunResult("v4", system, user, merged, steps,
-                     dict(note=nt, diff=d, quotes=q, cover=cov, rag=rag_view, hist=hist))
+                     dict(note=nt, diff=d, quotes=q, cover=cov, rag=rag_view, hist=hist,
+                          recent=ctxmod.view(citems), rctx=rq))
