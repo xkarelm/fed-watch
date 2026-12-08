@@ -43,6 +43,8 @@ v0 -> v1 -> v2 -+-> v3              (dropped)
 | v5 | v4's input (own prompt with the self-check) | as v4 |
 | v5-lite | v2's input (own prompt with the self-check) | as v2 |
 
+For minutes and press conferences, the user message also tells the model the market already knows that meeting's statement, so the lean reflects what is new; statements are unaffected (prompts byte-identical) and remain the only evaluated release type.
+
 Tests: `tests/test_recent_context.py` checks that no context document is dated on or after the release, for every labeled statement in both sets and every release in the corpus.
 
 **Prompts.** Each rung's system prompt is plain text in `rungs/<rung>/prompt.txt`, sent exactly as written. `diff rungs/v2/prompt.txt rungs/v5lite/prompt.txt` shows what the self-check adds.

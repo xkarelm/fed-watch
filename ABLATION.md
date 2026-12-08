@@ -127,6 +127,7 @@ The hardest meetings across rungs: Jun 18, 2025, which v1-v5-lite all called dov
 - **One run per rung per meeting:** no repeats, so a difference of one or two meetings is within run-to-run noise.
 - **Training memory:** v0 gets 5/9 new (2024) meetings without seeing the text.
 - **Statements only:** minutes and press conferences run in the app but are not scored.
+- For minutes and press conferences, the user message also tells the model the market already knows that meeting's statement, so the lean reflects what is new; statements are unaffected (prompts byte-identical) and remain the only evaluated release type.
 - **The flag** caught 2 of 3 mixed new meetings, and flagged 1 of 6 clear ones.
 - **Rate-path fix and re-run:** a bug sent wrong and post-release outcomes to the archive rungs; v4 and v5 were re-run on Dec 7, 2026, and the final runs use the fixed code. Earlier runs are in `results/archive/`.
 - **The new meetings were scored more than once** as the agent changed (first run; v4/v5 after the rate-path fix; the final run with the recent context). No prompt rule was written from them, but the last design choices were made knowing their results.

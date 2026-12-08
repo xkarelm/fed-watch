@@ -18,6 +18,16 @@ def load_prompt(rung: str, name: str = "prompt.txt") -> str:
         return f.read()
 
 
+NEWS_NOTE = ("The market already knows this meeting's statement and press conference. Make the overall lean about what "
+             "is NEW relative to them; changes already announced in the statement (e.g. the rate decision) are not news.")
+
+
+def _news(new, sep: str = "\n\n") -> str:
+    """Minutes and press conferences only: NEWS_NOTE before the closing instruction. Statements get nothing, so their
+    user message is unchanged byte for byte."""
+    return NEWS_NOTE + sep if new.doc_type in ("minutes", "presser") else ""
+
+
 V0_LIMITS = "The model did not see the document: this note is a guess from its date and type only."
 
 
@@ -45,7 +55,7 @@ def run_v0(doc: Doc, **llm_kwargs) -> RunResult:
     It returns the same JSON note as the other rungs (a best prior guess), so it can be scored the same way;
     code enforces the parts that must hold: confidence Low, no changes, no quotes, limits says it did not see the text."""
     user = (f"A new Federal Reserve {doc.doc_type} was published on {doc.date}. You are not given its text. "
-            "Write the macro note as your best prior guess, following the rules and format.")
+            + _news(doc, " ") + "Write the macro note as your best prior guess, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 4000)   # the gateway counts hidden reasoning as output
     system = load_prompt("v0")
     res = call_llm(system, user, **llm_kwargs)
@@ -163,7 +173,7 @@ def run_v1(new: Doc, prior: Doc, recent=None, context=None, **llm_kwargs) -> Run
     cblock, citems = ctxmod.documents_block(new, context or [])
     user = (_block("newest_document", new) + "\n\n" + _block("prior_document", prior) +
             "".join("\n\n" + _block("earlier_document", d) for d in earlier) +
-            "\n\n" + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
+            "\n\n" + _with_context(cblock) + _news(new) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)   # the gateway counts hidden reasoning as output
     system = load_prompt("v1")
     res = call_llm(system, user, **llm_kwargs)
@@ -255,7 +265,7 @@ def run_v2(new: Doc, prior: Doc, recent=None, prompt: str = "v2", context=None, 
     hist = wording_history(d, recent or [prior])
     cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) +
-            "\n</change_list>\n\n" + _with_context(cblock) +
+            "\n</change_list>\n\n" + _with_context(cblock) + _news(new) +
             "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)   # the gateway counts hidden reasoning as output
     res = call_llm(system, user, **llm_kwargs)
@@ -394,7 +404,7 @@ def run_v3(new: Doc, prior: Doc, web_mode: str = "live", search_keys=None, recen
     cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) + "\n</change_list>\n\n"
             "<web_sources>\n" + ("\n\n".join(blocks) or "(no usable web sources were found)") + "\n</web_sources>\n\n"
-            + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
+            + _with_context(cblock) + _news(new) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)
     system = load_prompt("v3")
     res = call_llm(system, user, **llm_kwargs)
@@ -501,7 +511,7 @@ def run_v4(new: Doc, prior: Doc, corpus=None, recent=None, prompt: str = "v4", c
     cblock, citems = ctxmod.passages_block(new, context or [], d["changes"])
     user = (_block("newest_document", new) + "\n\n<change_list>\n" + change_list(d, hist) + "\n</change_list>\n\n"
             "<archive_passages>\n" + (blocks or "(no passages found before this release)") + "\n</archive_passages>\n\n"
-            + _with_context(cblock) + "Write the macro note for the NEWEST document, following the rules and format.")
+            + _with_context(cblock) + _news(new) + "Write the macro note for the NEWEST document, following the rules and format.")
     llm_kwargs.setdefault("max_tokens", 8000)
     system = load_prompt(prompt)
     res = call_llm(system, user, **llm_kwargs)
