@@ -36,14 +36,14 @@ v0 -> v1 -> v2 -+-> v3              (dropped)
 | Rung | Model sees | Date guard |
 |---|---|---|
 | v0 | the release's date and type only | no documents (training memory may still know the meeting) |
-| v1 | newest + previous same-type release (full texts) + recent Fed context: whole documents, max ~3,000 words each, cut at sentence ends | context released strictly before the release (press conference: plus the same-day statement) |
+| v1 | newest + previous same-type release + up to 2 earlier ones (full texts) + recent Fed context: whole documents, max ~3,000 words each, cut at sentence ends | context released strictly before the release (press conference: plus the same-day statement) |
 | v2 | newest release + numbered code diff with wording history (last 3 releases) + recent Fed context: top 2 BM25 passages per change | same as v1 |
 | v3 | v2's input + web search results | same as v1; web results filtered to "as of the release date" |
 | v4 | v2's input + Fed archive passages (BM25) + what the Committee did next | same as v1; archive documents released before the release; outcomes only from meetings before it |
 | v5 | v4's input (own prompt with the self-check) | as v4 |
 | v5-lite | v2's input (own prompt with the self-check) | as v2 |
 
-Tests: `tests/test_recent_context.py` checks that no context document is dated on or after the release, for every dev and unseen statement and every release in the corpus.
+Tests: `tests/test_recent_context.py` checks that no context document is dated on or after the release, for every labeled statement in both sets and every release in the corpus.
 
 **Prompts.** Each rung's system prompt is plain text in `rungs/<rung>/prompt.txt`, sent exactly as written. `diff rungs/v2/prompt.txt rungs/v5lite/prompt.txt` shows what the self-check adds.
 
@@ -60,14 +60,14 @@ API keys go in `.env`:
 - `PARLEY_API_KEY` is for the model (Claude via MIT Parley, course-provided).
 - `TAVILY_API_KEY` is only for v3's web search. [Tavily](https://tavily.com) has a free tier: sign up and copy the key into `.env`.
 
-Every other rung, the eval rescore and the tests run without a Tavily key. The app runs in mock mode with no keys at all.
+Every other rung, the eval rescore and the tests run without a Tavily key. With no keys the app still opens: saved runs load, and Run returns placeholder output (mock mode).
 
 ## Usage
 
 ```bash
 python server.py                                     # app at http://localhost:8000 (--port 8010 if busy)
 python eval.py --dry-run                             # free wiring check with a mock model
-python eval.py --rungs v5lite --out scratch/run1     # live run on the dev set (paid)
+python eval.py --rungs v5lite --out scratch/run1     # live run on the built-on set (paid)
 cp -r results/holdout_final scratch/check            # rescore saved runs for free (dev: results/dev_final
 python eval.py --rescore --labels unseen_labels.xlsx \
                --out scratch/check                   #   with --labels dev_labels.xlsx)
@@ -83,7 +83,7 @@ From [`results/summary_final.md`](results/summary_final.md): one run per pair; f
 
 The video was recorded on an earlier run (6 of 9 calls); final numbers are here.
 
-| Dev (14 + 3 controls) | Changes found | Direction right | Overall call | Quotes exact | $ per note | Seconds | Flagged |
+| Built on (14 pairs + 3 controls) | Changes found | Each change tagged right | Meeting verdict right | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|
 | v0 | 0/48 | n/a | 6/17 | n/a | 0.005 | 5.1 | |
 | v1 | 44/48 | 34/44 (77%) | 15/17 | 179/181 | 0.040 | 13.7 | |
@@ -93,7 +93,7 @@ The video was recorded on an earlier run (6 of 9 calls); final numbers are here.
 | v5 | 48/48 | 39/47 (83%) | 14/17 | 175/175 | 0.032 | 14.1 | 3/5 · 1/12 |
 | **v5-lite** | **48/48** | **43/48 (90%)** | **16/17** | **176/176** | **0.026** | **13.0** | **4/5 · 0/12** |
 
-| Unseen (9 pairs) | Changes found | Direction right | Overall call | Quotes exact | $ per note | Seconds | Flagged |
+| New meetings (9 pairs) | Changes found | Each change tagged right | Meeting verdict right | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|
 | v0 | 0/28 | n/a | 5/9 | n/a | 0.005 | 5.3 | |
 | v1 | 22/28 | 17/22 (77%) | 5/9 | 89/89 | 0.039 | 13.5 | |
@@ -107,10 +107,10 @@ The final runs (156 notes) cost $4.91. Earlier runs without the recent context a
 
 ## Limits
 
-- The unseen set is only 9 meetings.
+- The new-meetings set is only 9 meetings (Dec 2023-Jan 2025), labeled before testing and never used to tune.
 - One run per pair: a difference of one or two meetings between rungs is within run-to-run noise.
 - The 2024 meetings may be in the model's training memory: v0 gets 5/9 calls without seeing the text.
-- The flag caught 2 of 3 mixed unseen meetings (and 1 of 6 clear ones).
+- The flag caught 2 of 3 mixed new meetings (and 1 of 6 clear ones).
 - Minutes and press conferences run in the app but are not evaluated.
 - The analyst makes the call.
 
