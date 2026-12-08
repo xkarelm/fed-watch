@@ -39,7 +39,7 @@ def _check(new):
 
 
 def test_labeled_statements_get_nothing_from_on_or_after_the_release():
-    assert len(LABELED) >= 20, len(LABELED)                       # dev + unseen statements
+    assert len(LABELED) >= 20, len(LABELED)                       # both labeled sets
     for date in LABELED:
         new = STMTS[date]
         ctx = _check(new)

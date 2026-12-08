@@ -14,7 +14,7 @@ Official results. v0 comes from `results/*_v0_json/` (v0 sees no documents, so i
 | v5 | 17 | 48/48 | 39/47 (83%) | 14/17 | 7 | 175/175 | $0.032 | 14.1 | 3/5 / 1/12 | `results/dev_final/` |
 | v5lite | 17 | 48/48 | 43/48 (90%) | 16/17 | 7 | 176/176 | $0.026 | 13.0 | 4/5 / 0/12 | `results/dev_final/` |
 
-## Unseen set (9 pairs, frozen agent, one run per pair)
+## New meetings (holdout): 9 pairs, labeled before testing, never used to tune the agent, one run per pair
 
 | Rung | Runs | Shifts found | Direction right | Verdict right | Noise (material housekeeping) | Quotes verbatim | $ per note | Seconds | Flagged: mixed pairs / clear pairs | Source |
 |---|---|---|---|---|---|---|---|---|---|---|

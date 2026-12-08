@@ -7,7 +7,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETS = [("Development set (14 pairs + 3 controls, one run per pair)", "dev_v0_json", "dev_final"),
-        ("Unseen set (9 pairs, frozen agent, one run per pair)", "holdout_v0_json", "holdout_final")]
+        ("New meetings (holdout): 9 pairs, labeled before testing, never used to tune the agent, one run per pair", "holdout_v0_json", "holdout_final")]
 ORDER = ["v0", "v1", "v2", "v3", "v4", "v5", "v5lite"]
 
 

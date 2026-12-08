@@ -49,8 +49,7 @@ ABOUT = {
 }
 SEES = {   # what the model can see, one line per rung (README: "What each rung can see")
     "v0": "Sees: the release's date and type only.",
-    "v1": "Sees: newest + previous texts, plus recent Fed context (latest release of each other type published "
-          "before, whole documents).",
+    "v1": "Sees: newest + previous same-type release + up to 2 earlier ones, plus recent Fed context.",
     "v2": "Sees: code diff of the newest release, plus recent Fed context (top 2 passages per change).",
     "v3": "Sees: v2's input plus web pages dated before the release.",
     "v4": "Sees: v2's input plus Fed archive passages public before the release, with what followed.",
@@ -191,6 +190,7 @@ def for_display(res, new_id):
             B = report.brief(new, dict(res, _released=rag.available(new)), "", STATE["settings"]["model"], **args)
             out["brief"] = dict(said=B["said"], said_docs=B["said_docs"], said_note=B["said_note"], anchor=B["anchor"],
                                 history=[dict(h, versions=[list(v) for v in h["versions"]]) for h in B["history"]],
+                                words=[r["words"] for r in B["rows"] if not r["housekeeping"]], no_match=report.NO_MATCH,
                                 cost=B["cost"])
             BRIEF_CACHE[key] = out["brief"]
         except Exception:                               # noqa: BLE001  display extras only

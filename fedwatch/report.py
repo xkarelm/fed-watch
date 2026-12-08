@@ -105,39 +105,118 @@ def _words(s: str, n: int) -> str:
 MAXW = 8
 
 
-def _segments(pairs) -> list:
-    """The changed words of each edit, both sides, at most MAXW words a side: [(removed, added, context word after)],
-    e.g. ("solid", "strong", "") or ("most", "almost all", "participants"). The last item may be ("+N", ...) for edits
-    not shown. Display only."""
-    segs, more = [], 0
+_MONTHS = set("""january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday noon""".split())
+_FILL = set("a an and at by for from in of on or the to through was were with held continued".split())
+_NAME_TOK = re.compile(r"[A-Z][a-z\u2019'-]+|[A-Z]\.?|Jr\.?")
+
+
+def _routine_frag(d: str, i: str) -> bool:
+    """A changed fragment that is only dates, times or names (meeting dates, attendance), e.g. "September 15," ->
+    "October 27,", "10:30" -> "9:30", "Michelle W. Bowman". A bare number ("3.4" -> "3.1") is not routine."""
+    toks = [t for t in (re.sub(r"^[^\w]+|[^\w.]+$", "", w) for w in f"{d} {i}".split()) if t]
+    hit = False
+    for t in toks:
+        tl = t.lower().rstrip(".,")
+        if tl in _MONTHS or tl in ("a.m", "p.m") or re.fullmatch(r"\d{1,2}:\d{2}|(19|20)\d\d", tl):
+            hit = True
+        elif _NAME_TOK.fullmatch(t):
+            hit = True
+        elif not (tl in _FILL or re.fullmatch(r"[\d.,/\u2013-]+(st|nd|rd|th)?", tl)):
+            return False
+    return hit
+
+
+def _edits(old: str, new: str):
+    """The word edits between two passages: ([(removed, added, context word after)], reworded?)."""
+    a = [w for w in (old or "").split() if w != "\u2026"]
+    b = [w for w in (new or "").split() if w != "\u2026"]
+    if not a or not b:
+        return ([(" ".join(a), " ".join(b), "")] if a or b else []), False
+    i = 0
+    while i < len(a) and i < len(b) and a[i] == b[i]:
+        i += 1
+    j = 0
+    while j < len(a) - i and j < len(b) - i and a[-1 - j] == b[-1 - j]:
+        j += 1
+    D, I = a[i:len(a) - j], b[i:len(b) - j]
+    if len(D) <= MAXW and len(I) <= MAXW:                           # one small span
+        return [(" ".join(D), " ".join(I), "")], False
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    ops = sm.get_opcodes()
+    edits = [(" ".join(a[i1:i2]), " ".join(b[j1:j2]), a[i2] if k + 1 < len(ops) and ops[k + 1][0] == "equal" else "")
+             for k, (t, i1, i2, j1, j2) in enumerate(ops) if t != "equal"]
+    return edits, sm.ratio() < 0.4
+
+
+def _quote_pair(c):
+    """The model's own before -> after quotes for a change, about MAXW words a side, starting just before they differ."""
+    a, b = (c.get("prior") or "").split(), (c.get("newest") or "").split()
+    if not a and not b:
+        return None
+    p = 0
+    while p < len(a) and p < len(b) and a[p] == b[p]:
+        p += 1
+    s = max(0, p - 2)
+    side = lambda w: ("\u2026 " if s and w else "") + _words(" ".join(w[s:]), MAXW) if w else ""
+    q = lambda t: f"\u201c{t}\u201d" if t else ""
+    return (q(side(a)), q(side(b)), "")
+
+
+_VOTE_NAME = re.compile(r"[A-Z][a-z\u2019'-]+(?: [A-Z]\.)*(?: [A-Z][a-z\u2019'-]+)+")
+_NOT_NAME = {"Chair", "Vice", "Committee", "Federal", "Reserve", "Open", "Market", "Board", "Governors", "System", "Bank",
+             "Action", "None", "Note", "Implementation", "Treasury"}
+
+
+def _votes(text: str):
+    """(voted for, voted against, unanimous) from the last policy vote in a statement or minutes: surnames, with
+    voted for None when the document gives no list (statements that say only "by a 12-0 vote")."""
+    t = re.sub(r"\s+", " ", text or "")
+    end = r"(?=Voting against|(?<![A-Z])\.\s|$)"                # a list ends at the next vote or sentence end
+    fors = re.findall(r"Voting for (.*?)" + end, t)
+    ags = re.findall(r"Voting against (.*?)(?=(?<![A-Z])\.\s|$)", t)
+    sur = lambda seg: {n.split()[-1] for n in _VOTE_NAME.findall(seg[:1500]) if not set(n.split()) & _NOT_NAME}
+    against = sur(ags[-1]) if ags else set()
+    unanimous = not against and bool(fors or re.search(r"\b\d+\s*[\u2013\u2014-]\s*0 vote", t))
+    return (sur(fors[-1]) if fors else None), against, unanimous
+
+
+def _vote_moves(prior_text: str, new_text: str) -> str:
+    """Names that moved between the votes for and against, e.g. "Cook, Hammack: voted for -> dissented"."""
+    of, oa, o_all = _votes(prior_text)
+    nf, na, _ = _votes(new_text)
+    voted_for = lambda x: o_all or (of is not None and x in of)
+    out = []
+    for names, label in ((sorted(x for x in na - oa if voted_for(x)), "voted for \u2192 dissented"),
+                         (sorted(x for x in na - oa if not voted_for(x)), "dissented"),
+                         (sorted(x for x in oa - na if nf is None or x in nf), "dissented \u2192 voted for")):
+        if names:
+            out.append(f"{', '.join(names)}: {label}")
+    return " \u00b7 ".join(out)
+
+
+def _row_words(c, pairs, moves: str = "") -> list:
+    """What a policy row shows as its changed words: [(removed, added, context word after)], the last item may be
+    (None, "N", "") for edits not shown, or ("=", text, "") for a plain line. Display only.
+    - a vote row whose names moved: "Cook, Hammack: voted for -> dissented"
+    - routine fragments (dates, times, names) are never shown
+    - if the diff is mostly routine, reworded, or more than 3 fragments: the model's own before -> after quotes"""
+    text = " ".join(f"{p.get('old') or ''} {p.get('new') or ''}" for p in pairs) + f" {c.get('prior') or ''} {c.get('newest') or ''}"
+    if moves and re.search(r"voting against|dissent", text + " " + str(c.get("topic") or ""), re.I):
+        return [("=", moves, "")]
+    edits, reworded = [], False
     for p in pairs:
-        a = [w for w in (p.get("old") or "").split() if w != "\u2026"]
-        b = [w for w in (p.get("new") or "").split() if w != "\u2026"]
-        if not a or not b:
-            if a or b:
-                segs.append((_words(" ".join(a), MAXW), _words(" ".join(b), MAXW), ""))
-            continue
-        i = 0
-        while i < len(a) and i < len(b) and a[i] == b[i]:
-            i += 1
-        j = 0
-        while j < len(a) - i and j < len(b) - i and a[-1 - j] == b[-1 - j]:
-            j += 1
-        D, I = a[i:len(a) - j], b[i:len(b) - j]
-        if len(D) <= MAXW and len(I) <= MAXW:                       # one small span
-            segs.append((" ".join(D), " ".join(I), ""))
-            continue
-        sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-        ops = sm.get_opcodes()
-        edits = [(a[i1:i2], b[j1:j2], a[i2] if k + 1 < len(ops) and ops[k + 1][0] == "equal" else "")
-                 for k, (t, i1, i2, j1, j2) in enumerate(ops) if t != "equal"]
-        if sm.ratio() >= 0.4:                                        # a few word edits
-            segs += [(_words(" ".join(d), MAXW), _words(" ".join(n), MAXW), "") for d, n, _ in edits]
-        else:                                                        # reworded: the first edit, both sides
-            d, n, ctx = edits[0]
-            segs.append((_words(" ".join(d), MAXW), _words(" ".join(n), MAXW), ctx))
-            more += len(edits) - 1
-    return segs + ([(None, str(more), "")] if more else [])
+        e, rw = _edits(p.get("old") or "", p.get("new") or "")
+        edits += e
+        reworded = reworded or rw
+    keep = [x for x in edits if not _routine_frag(x[0], x[1])]
+    if keep and not reworded and len(keep) <= 3 and len(keep) * 2 >= len(edits):
+        return [(_words(d, MAXW), _words(i, MAXW), "") for d, i, _ in keep]
+    q = _quote_pair(c)
+    if q:
+        return [q]
+    segs = [(_words(d, MAXW), _words(i, MAXW), ctx) for d, i, ctx in keep[:2]]
+    return segs + ([(None, str(len(keep) - 2), "")] if len(keep) > 2 else []) or [("=", "see details", "")]
 
 
 def _cost(run) -> float:
@@ -283,6 +362,12 @@ def _anchor(rows, diff, new, corpus):
     return dict(title=title, date=st.date, url=st.source_url, items=items, note=note, doc=st)
 
 
+MATCH_SHARED = 3        # a match in another release is shown only with at least this many shared search words
+MATCH_KEY = 12          # ... and if the quoted sentence covers MATCH_COVER of the idf weight of the query's 12 most
+MATCH_COVER = 1 / 3     #     distinctive words (BM25 scores grow with query length, so they are not compared)
+NO_MATCH = "No close match in the other releases."
+
+
 def _other_releases(rows, diff, new, corpus, skip=None):
     """For each material change: the top 1-2 passages in the latest release of each other type (BM25, code only).
     Returns (items, searched documents). Nothing here calls a model."""
@@ -301,6 +386,7 @@ def _other_releases(rows, diff, new, corpus, skip=None):
         else:
             q, phrase = (r["pairs"][0].get("new") or r["pairs"][0].get("old") or ""), ""
         qt = set(rag.tokens(q))
+        key = set(sorted(qt, key=lambda w: -idx.idf.get(w, 0))[:MATCH_KEY])   # the query's most distinctive words
         items = []
         hits = idx.search(q, k=2, phrase=phrase)
         hits = [h for h in hits if h["score"] >= 0.6 * hits[0]["score"]] if hits else []   # 2nd only if nearly as strong
@@ -312,14 +398,19 @@ def _other_releases(rows, diff, new, corpus, skip=None):
             dc = rag.canon(d.text)
             sents = [x for x in sents if rag.canon(x) in dc] or sents        # quote only text that is in the document
             best = max(sents, key=lambda x: sum(idx.idf.get(w, 0) for w in set(rag.tokens(x)) & qt))
-            shared = sorted(set(rag.tokens(best)) & qt, key=lambda w: -idx.idf.get(w, 0))[:6]
+            both = set(rag.tokens(best)) & qt
+            shared = sorted(both, key=lambda w: -idx.idf.get(w, 0))[:6]
+            cover = sum(idx.idf.get(w, 0) for w in both & key) / (sum(idx.idf.get(w, 0) for w in key) or 1)
             if not shared:
                 continue
             items.append(dict(type=TYPE_TITLE.get(d.doc_type, d.doc_type), date=d.date, released=rag.available(d),
                               url=d.source_url, quote=_clip(best, 240),
-                              checked=rag.canon(best) in dc, shared=shared))
-        if items:
-            out.append(dict(n=r["n"], topic=r["topic"], tag=r["tag"], hits=items))
+                              checked=rag.canon(best) in dc, shared=shared, n_shared=len(both), score=round(h["score"], 2),
+                              cover=round(cover, 3)))
+        out.append(dict(n=r["n"], topic=r["topic"], tag=r["tag"], hits=items))
+    # display only: hide weak matches
+    for it in out:
+        it["hits"] = [h for h in it["hits"] if h["n_shared"] >= MATCH_SHARED and h["cover"] >= MATCH_COVER]
     seen = {}                                   # a passage already quoted under an earlier change: point back to it
     for it in out:
         for h in it["hits"]:
@@ -420,8 +511,9 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
     rows = [dict(n=i, topic=c.get("topic") or "", tag=str(c.get("tag") or "NEUTRAL").upper(), why=c.get("why") or "",
                  pairs=pairs(c), housekeeping=c in housekeeping, ids=_ids(c.get("id")))
             for i, c in enumerate(material + housekeeping, 1)]
-    for r in rows:
-        r["words"] = _segments(r["pairs"])
+    moves = _vote_moves(prior.text if prior is not None else "", new.text)
+    for r, c in zip(rows, material + housekeeping):
+        r["words"] = _row_words(c, r["pairs"], moves)
 
     anchor = _anchor(rows, diff, new, corpus)
     said, said_docs = _other_releases(rows, diff, new, corpus, skip=anchor["doc"] if anchor else None)
@@ -561,6 +653,8 @@ def _split_more(segs, n=2):
 
 def _md_words(segs, n=2) -> str:
     def one(d, i, ctx):
+        if d == "=":
+            return i
         if d and i:
             return f"~~{d}~~ \u2192 **{i}**" + (f" {ctx}" if ctx else "")
         return f"*added* **{i}**" if i else f"*removed* ~~{d}~~"
@@ -672,6 +766,8 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
                     continue
                 L.append(f"- {src}: “{_md(h['quote'])}”" + ("" if h["checked"] else " (quote not found in the document)")
                          + f" — matched on: {', '.join(h['shared'])}")
+            if not it["hits"]:
+                L.append(f"- *{NO_MATCH}*")
             L.append("")
         if B["said_note"]:
             L += [f"*{B['said_note']}*", ""]
@@ -844,6 +940,8 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
         gone = lambda x: f'<font color="#A3A3A3"><strike>{e(x)}</strike></font>'
 
         def one(d, i, ctx):
+            if d == "=":
+                return e(i)
             if d and i:
                 return f"{gone(d)} \u2192 <b>{e(i)}</b>" + (f" {e(ctx)}" if ctx else "")
             return f'<font color="#737373">added</font> <b>{e(i)}</b>' if i else f'<font color="#737373">removed</font> {gone(d)}'
@@ -978,7 +1076,8 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
                 rows.append([P(src, S["body"]), P(f"<i>“{e(h['quote'])}”</i><br/>{chk}"
                                                   f'<font color="#737373">Matched on: {e(", ".join(h["shared"]))}</font>', S["body"])])
             head = P(f"{tag_html(it['tag'])}  <b>{e(it['topic'])}</b>", S["body"])
-            story.append(KeepTogether(lead + [Spacer(1, 6), head, Spacer(1, 3), grid(rows, cw, header=False)]))
+            body = grid(rows, cw, header=False) if rows else P(f'<font color="#737373">{e(NO_MATCH)}</font>', S["body"])
+            story.append(KeepTogether(lead + [Spacer(1, 6), head, Spacer(1, 3), body]))
             lead = []
     if B["unchanged"]:
         story.append(section("Unchanged"))

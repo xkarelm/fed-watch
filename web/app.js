@@ -184,7 +184,7 @@ function briefPanel() {
     return `<div class="empty"><h3>No ${S.rung} brief for this release yet</h3>
       <p>${esc(rungObj(S.rung).about || "")}</p>
       <button class="btn primary" data-act="run" ${ok && !S.running ? "" : "disabled"}>Run <span class="k">${S.rung}</span></button>
-      ${ok ? `<p style="margin:14px auto 0">${S.live ? "Run makes one model call (Run all rungs: one per rung)." : "Mock mode: no Parley key in .env, so Run returns placeholder output."}</p>` : `<p style="margin:14px auto 0">This rung needs an earlier release of the same type.</p>`}</div>`;
+      ${ok ? `<p style="margin:14px auto 0">${S.live ? "Run makes one model call (Run all rungs: one per rung)." : "Saved runs: running a new note needs an API key."}</p>` : `<p style="margin:14px auto 0">This rung needs an earlier release of the same type.</p>`}</div>`;
   }
   let h = "";
   if (r.error) h += `<div class="notice err">${esc(r.error)}</div>`;
@@ -304,6 +304,20 @@ function changedWords(pairs) {
   });
   more += segs.length - show.length;
   return show.join(`<span class="sep"> · </span>`) + (more > 0 ? `<span class="nil"> +${more} more</span>` : "");
+}
+
+// the row's changed words as fedwatch/report.py chose them (same as the PDF): [removed, added, context] items,
+// [null, "N"] for edits not shown, ["=", text] for a plain line such as "Cook, Hammack: voted for → dissented"
+function segsHtml(segs) {
+  let more = 0;
+  if (segs.length && segs[segs.length - 1][0] === null) { more = +segs[segs.length - 1][1]; segs = segs.slice(0, -1); }
+  const show = segs.slice(0, 2).map(([d, i, ctx]) => {
+    if (d === "=") return esc(i);
+    if (d && i) return `<del>${esc(d)}</del> → <ins>${esc(i)}</ins>${ctx ? " " + esc(ctx) : ""}`;
+    return i ? `<span class="nil">added</span> <ins>${esc(i)}</ins>` : `<span class="nil">removed</span> <del>${esc(d)}</del>`;
+  });
+  more += segs.length - show.length;
+  return show.join(`<span class="sep"> · </span>`) + (more > 0 ? `<span class="nil"> +${more} more</span>` : "") || `<span class="nil">no quote found</span>`;
 }
 
 function histBadges(h) {
@@ -442,13 +456,13 @@ function noteHtml(n, bad, run) {
     const since = prev ? ` since the ${fmtShort(prev.released)} ${TYPE_NOUN[prev.type] || prev.type}` : "";
     h += `<div class="sec"><h2>What changed${esc(since)}</h2>${code ? rungTag("v2") : ""}<span class="n">${plural(key.length, "policy change")}</span></div><div class="rows">`;
     const hist = extra.history || [];
-    key.forEach((c) => {
+    key.forEach((c, k) => {
       const pairs = pairsOf(c, code);
       const hh = hist.find((x) => x.topic === c.topic);
       h += `<details class="crow"><summary><div class="crow-h">
           <span class="chg-tag ${tone(c.tag)}">${esc(String(c.tag || "neutral").toLowerCase())}</span>
           <span class="ct">${esc(c.topic || "")}</span>
-          <span class="cw">${changedWords(pairs.map(([o, nw]) => [o || "", nw || ""]))}</span><i class="chev"></i></div></summary>
+          <span class="cw">${extra.words && extra.words[k] ? segsHtml(extra.words[k]) : changedWords(pairs.map(([o, nw]) => [o || "", nw || ""]))}</span><i class="chev"></i></div></summary>
         <div class="cbody">
           ${c.why ? `<p class="sh-what">${esc(c.why)}</p>` : ""}
           ${histBadges(c.history) ? `<div class="sh-badges">${histBadges(c.history)}</div>` : ""}
@@ -516,7 +530,7 @@ function noteHtml(n, bad, run) {
           if (x.same_as) return `<div class="said-q"><span class="nil">${link} · same passage as above</span></div>`;
           return `<div class="said-q"><div class="q ${x.checked ? "" : "unv"}">“${esc(x.quote)}”${x.checked ? "" : '<span class="unv-tag">not found in the document</span>'}</div>
             <div class="src">${link}<span class="nil">matched on ${esc(x.shared.join(", "))}</span></div></div>`;
-        }).join("") + `</div>`).join(""));
+        }).join("") + (it.hits.length ? "" : `<div class="said-q"><span class="nil">${esc(extra.no_match || "No close match.")}</span></div>`) + `</div>`).join(""));
   }
   if ((n.unchanged || []).length) {
     h += fold("Unchanged", n.unchanged.length, "", `<ul class="quotes">` + n.unchanged.map((u) => `<li>${flag(u, "“" + esc(u) + "”")}</li>`).join("") + `</ul>`);
