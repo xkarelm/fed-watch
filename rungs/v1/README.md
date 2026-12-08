@@ -7,7 +7,7 @@ v0.
 The documents and a detailed prompt: use only the documents, quote exact words, tag every change hawkish / dovish / neutral relative to the previous release, answer as a JSON note. The model has to find the changes by reading.
 
 ## What the model receives
-The full text of the newest release, the previous one and up to two earlier ones of the same type, with `V1_SYSTEM`; output limit 8,000 tokens. Code checks the note's quotes, for scoring only. Code: `run_v1`.
+The full text of the newest release, the previous one and up to two earlier ones of the same type, with the system prompt in [`prompt.md`](prompt.md); output limit 8,000 tokens. Code checks the note's quotes, for scoring only. Code: `run_v1`.
 
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds |

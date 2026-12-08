@@ -34,6 +34,8 @@ cp -r results/holdout scratch/holdout_check
 python eval.py --rescore --labels FedWatch_holdout_labels_DRAFT.xlsx --out scratch/holdout_check
 ```
 
-[Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes per version](docs/rungs/)
+[Version comparisons and failure analysis](ABLATION.md) · [Corpus setup and refresh](data/README.md) · [Desk impact assumptions](docs/impact_model.xlsx) · [Notes and prompts per version](rungs/)
+
+Each rung's exact prompt is rungs/<rung>/prompt.md; diff two files to see what a rung adds.
 
 The early Streamlit prototypes of v0 to v2 were removed from the tree; they remain in git history (folders `v0/` to `v2/` in commit `f93ed8a`).

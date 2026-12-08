@@ -7,7 +7,7 @@ v2 (not v3).
 Memory. Code searches every Fed document in `data/corpus/` that was public before the release (keyword search, BM25; the newest and previous releases excluded): 2 passages for each of up to 6 changes, the best 8 kept. Each passage carries what the Committee did at the next meeting and over the next three, computed by code from the parsed rate path. Code checks every precedent quote against its passage. Code: `run_v4`, `fedwatch/rag.py`.
 
 ## What the model receives
-Everything v2 receives, plus the numbered archive passages with their dates and "what happened next". `V4_SYSTEM` = `V2_SYSTEM` plus rules for precedents; output limit 8,000 tokens.
+Everything v2 receives, plus the numbered archive passages with their dates and "what happened next". System prompt: [`prompt.md`](prompt.md) = v2's prompt plus rules for archive passages and a "precedents" field; output limit 8,000 tokens.
 
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds |

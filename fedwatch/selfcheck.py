@@ -12,26 +12,12 @@ Two layers, following the course:
      in the harness"). After the note is written, code flags it for analyst review when signals are mixed, a quote is
      not verbatim, a change was not addressed, or the note was cut off; and it caps confidence at Medium when flagged.
 
-pipeline.py is not modified. Importing this module registers v5 and v5lite in pipeline.RUNGS and extends
+The prompts are rungs/v5/prompt.md and rungs/v5lite/prompt.md (the base prompt with the self-check rules inserted
+before its output format). Importing this module registers v5 and v5lite in pipeline.RUNGS and extends
 pipeline.run_rung, so server.py and eval.py import it before they import from pipeline.
 """
-import threading
-
 from . import pipeline as P
 from .diff import compute_diff, coverage
-
-SELF_CHECK = """SELF-CHECK (do this before writing the JSON; fix what fails instead of noting it)
-A. Vote counts: a change in the vote tally alone (for example "12 - 0" to "10 - 2") is NEUTRAL. Direction comes only from the sentence that states what the dissenters preferred. Routine changes in who votes are NEUTRAL and not material.
-B. Uncertainty wording alone (uncertainty higher, lower, or attributed to an event) is NEUTRAL unless the same sentence changes the policy outlook.
-C. Every tag is judged relative to the PRIOR document: a move toward less tightening is DOVISH, toward more tightening is HAWKISH.
-D. Lean: look at the MATERIAL changes only. If some are HAWKISH and some are DOVISH and neither side clearly dominates, set "lean" to "Neutral", say in the summary that the signals are mixed and name the main signal on each side.
-E. Confidence: "High" only if every material change points the same way. Otherwise at most "Medium".
-F. Add one more key to the JSON: "review": {"needed": true or false, "reasons": ["short reason", ...]}. Set needed to true when the signals are mixed, when a tag depends on information not in these documents (for example market pricing), or when you are unsure about a tag.
-
-"""
-
-_LOCK = threading.Lock()
-
 
 def decide(note, quotes=None, truncated=False, missing=0):
     """Escalation rule, enforced in code. Returns (needed, reasons).
@@ -61,15 +47,10 @@ def _escalate(note, extra, res):
 
 
 def run_v5(new, prior, base="v4", corpus=None, recent=None, web_mode=None, search_keys=None, **llm_kwargs):
-    name = "V4_SYSTEM" if base == "v4" else "V2_SYSTEM"
-    with _LOCK:   # the base rung reads its instructions from pipeline at call time; patch them for this call only
-        orig = getattr(P, name)
-        setattr(P, name, orig.replace("OUTPUT FORMAT", SELF_CHECK + "OUTPUT FORMAT", 1))
-        try:
-            r = (P.run_v4(new, prior, corpus=corpus or [], recent=recent, **llm_kwargs) if base == "v4"
-                 else P.run_v2(new, prior, recent=recent, **llm_kwargs))
-        finally:
-            setattr(P, name, orig)
+    # same input as the base rung; the system prompt is this rung's own (rungs/v5 or rungs/v5lite/prompt.md,
+    # the base prompt with the SELF-CHECK rules A-F before its output format)
+    r = (P.run_v4(new, prior, corpus=corpus or [], recent=recent, prompt="v5", **llm_kwargs) if base == "v4"
+         else P.run_v2(new, prior, recent=recent, prompt="v5lite", **llm_kwargs))
     r.version = "v5" if base == "v4" else "v5lite"
     note = (r.extra or {}).get("note")
     if not compute_diff(new.text, prior.text)["changes"]:   # nothing changed: answered by code, nothing to escalate

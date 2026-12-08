@@ -7,7 +7,7 @@ v2.
 Outside context from the web. A planning call (output limit 4,000 tokens) turns the change list into 3 search queries; code searches Tavily (`TAVILY_API_KEY`; without it, v3 runs with no web sources), downloads the pages, ranks official sources first and keeps up to 4. In "As of release" mode only pages dated before the release are kept (the evaluation always uses it; the app uses it for every release except the newest of each type). Web text is marked as untrusted data, and code checks every web quote against its source. Code: `run_v3`, `fedwatch/websearch.py`.
 
 ## What the model receives
-Everything v2 receives, plus numbered excerpts of the kept web pages (domain, date, text). `V3_SYSTEM` = `V2_SYSTEM` plus rules for web sources; output limit 8,000 tokens.
+Everything v2 receives, plus numbered excerpts of the kept web pages (domain, date, text). System prompt: [`prompt.md`](prompt.md) = v2's prompt plus rules for web sources and a "context" field; the search queries come from a separate planning call with [`plan_prompt.md`](plan_prompt.md); output limit 8,000 tokens.
 
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds |
