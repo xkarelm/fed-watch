@@ -53,12 +53,12 @@ function canRun(rung) {
 const isLatest = () => S.newId === S.latest;
 // v3 web mode: "Live web" only on the newest release of its type (statement, minutes, press conference, ...);
 // every older release is a back-test, so it defaults to "As of release" (no pages dated after it: no look-ahead).
-function isLatestOfType(id) {
-  const d = doc(id);
-  if (!d) return false;
-  return !S.docs.some((x) => x.type === d.type && x.id !== id && (x.released || x.date) > (d.released || d.date));
-}
-const defaultWebMode = (id) => (isLatestOfType(id) ? "live" : "asof");
+// v3 web search: "As of release" (only pages dated before the release) unless the release came out in the last 24 hours
+const defaultWebMode = (id) => {
+  const d = S.docs[id], rel = d && (d.released || d.date);
+  const t = rel ? Date.parse(`${rel}T14:00:00-05:00`) : NaN;          // Fed releases: 2:00 p.m. ET
+  return !isNaN(t) && Date.now() - t >= 0 && Date.now() - t < 864e5 ? "live" : "asof";
+};
 
 /* ------------------------------------------------------------------ actions */
 async function selectDoc(id) {
@@ -570,25 +570,45 @@ async function changesPanel(p) {
     <div class="doc">${dd.paragraphs.map((x) => `<p class="${x.kind}">${x.html}</p>`).join("")}</div>`;
 }
 
+// Plain summary of the calls on this release, e.g. "v1–v5 call Dovish; v5-lite calls it Neutral (mixed) and flags it for the analyst."
+function callSummary(built) {
+  const ids = built.map((r) => r.id), groups = [];
+  built.forEach((r) => {
+    const x = S.runs[r.id];
+    if (!x || !x.lean) return;
+    const fl = flagOf(x), key = `${x.lean}|${fl && fl.needed ? 1 : 0}`;
+    let g = groups.find((y) => y.key === key);
+    if (!g) groups.push((g = { key, lean: x.lean, flagged: !!(fl && fl.needed), ids: [] }));
+    g.ids.push(r.id);
+  });
+  const nm = (id) => (id === "v5lite" ? "v5-lite" : id);
+  const span = (list) => {                        // consecutive rungs as a range: v1–v5
+    const out = []; let i = 0;
+    while (i < list.length) {
+      let j = i;
+      while (j + 1 < list.length && ids.indexOf(list[j + 1]) === ids.indexOf(list[j]) + 1 && list[j + 1] !== "v5lite") j++;
+      out.push(j - i >= 2 ? `${nm(list[i])}–${nm(list[j])}` : list.slice(i, j + 1).map(nm).join(", "));
+      i = j + 1;
+    }
+    return out.join(", ");
+  };
+  return groups.map((g) => {
+    const one = g.ids.length === 1, call = g.lean === "Neutral" ? "Neutral (mixed)" : g.lean;
+    return `${span(g.ids)} call${one ? "s" : ""} ${one ? "it " : ""}${call}${g.flagged ? ` and flag${one ? "s" : ""} it for the analyst` : ""}`;
+  }).join("; ") + (groups.length ? "." : "");
+}
 function comparePanel() {
   const built = S.rungs.filter((r) => r.built);
-  // the majority call among the rungs run on this release; a call that differs is highlighted
-  const tally = {};
-  built.forEach((r) => { const l = S.runs[r.id] && S.runs[r.id].lean; if (l) tally[l] = (tally[l] || 0) + 1; });
-  const ranked = Object.entries(tally).sort((a, b) => b[1] - a[1]);
-  const major = ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1]) ? ranked[0][0] : null;
-  const runs = Object.values(tally).reduce((a, b) => a + b, 0);
   const rows = built.map((r) => {
     const x = S.runs[r.id];
     const name = `<td class="rname"><b>${r.id}</b><span>${esc(r.name.replace(/^\+\s*/, ""))}</span>${r.sees ? `<div class="sees">${esc(r.sees.replace(/^Sees: /, ""))}</div>` : ""}</td>`;
     if (!x) return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}
       <td colspan="4" class="nil">${S.running ? "Running…" : "Not run"}</td>
       <td><button class="link-btn" data-act="run-one" data-rung="${r.id}" ${S.running || !canRun(r.id) ? "disabled" : ""}>Run</button></td></tr>`;
-    const odd = major && x.lean && x.lean !== major;
-    const lean = x.lean ? `<span class="lean ${LEAN_CLS[x.lean.toLowerCase()] || "neut"}">${esc(x.lean)}</span>${odd ? '<span class="odd-tag">differs from majority</span>' : ""}`
+    const lean = x.lean ? `<span class="lean ${LEAN_CLS[x.lean.toLowerCase()] || "neut"}">${esc(x.lean)}</span>`
       : `<span class="nil">no call</span>`;
     const fl = flagOf(x);
-    return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}<td class="${odd ? "odd" : ""}">${lean}</td>
+    return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}<td>${lean}</td>
       <td>${fl ? flagChip(fl).replace(" – analyst to confirm", "") : '<span class="nil">–</span>'}</td>
       <td><div class="chips tight">${checkChips(x, false) || '<span class="nil">–</span>'}</div></td>
       <td class="num">$${costOf(x).toFixed(3)} · ${Math.round(x.seconds || 0)}s</td>
@@ -597,7 +617,7 @@ function comparePanel() {
   return `<table class="cmp"><colgroup><col style="width:24%"><col style="width:23%"><col style="width:12%"><col><col style="width:15%"><col style="width:6%"></colgroup>
     <thead><tr><th>Rung</th><th>Call</th><th>Flag</th><th>Checks <span class="th-sub">quotes · coverage · sources</span></th><th>Cost · time</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table>
-    <p class="cmp-note">Same release, one added capability per rung.${major ? ` Majority call: <b>${esc(major)}</b> (${tally[major]} of ${runs} rungs); calls that differ are highlighted.` : ""}
+    <p class="cmp-note">Same release, one added capability per rung.${callSummary(built) ? " " + esc(callSummary(built)) : ""}
     Flag = the self-check's escalation for the analyst (v5, v5-lite). Checks, in code: quotes found word for word · changes covered · precedent or web quotes found in their source. Cost at $${PRICE_IN} / $${PRICE_OUT} per million tokens in / out.</p>`;
 }
 

@@ -416,8 +416,6 @@ details.full > p { color: var(--ink-2); font-size: 13px; }
 .made .srcs { font-size: 12.5px; padding-left: 18px; display: grid; gap: 8px; }
 .made .srcs .m { color: var(--muted); font-size: 11.5px; }
 
-.cmp td.odd .lean { box-shadow: 0 0 0 1px var(--warn); }
-.odd-tag { display: block; margin-top: 4px; font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--warn); }
 .cmp .flag { font-size: 11px; padding: 1px 7px; }
 .cmp td.nil { color: var(--faint); }
 @media (max-width: 900px) {
