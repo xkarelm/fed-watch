@@ -44,8 +44,18 @@ ABOUT = {
     "v5": "v4 plus a self-check: the model checks its tags against explicit rules before writing, and code flags "
           "the note for analyst review when signals are mixed, a quote is not exact, a change was missed or the "
           "note was cut off.",
-    "v5lite": "Deployed version. v2 plus the same self-check and escalation as v5, without the archive: as accurate "
-              "as v5 in our evaluation, at about 70% of the cost.",
+    "v5lite": "Deployed version. v2 plus the same self-check and escalation as v5, without the archive: the best "
+              "calls in our final evaluation, at about 80% of v5's cost.",
+}
+SEES = {   # what the model can see, one line per rung (README: "What each rung can see")
+    "v0": "Sees: the release's date and type only.",
+    "v1": "Sees: newest + previous texts, plus recent Fed context (latest release of each other type published "
+          "before, whole documents).",
+    "v2": "Sees: code diff of the newest release, plus recent Fed context (top 2 passages per change).",
+    "v3": "Sees: v2's input plus web pages dated before the release.",
+    "v4": "Sees: v2's input plus Fed archive passages public before the release, with what followed.",
+    "v5": "Sees: v4's input (archive + recent Fed context).",
+    "v5lite": "Sees: v2's input (code diff + recent Fed context passages).",
 }
 
 STATE = {
@@ -251,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dict(
                     docs=[doc_meta(i, d) for i, d in enumerate(STATE["docs"])], source=STATE["source"],
                     ran=sorted({n for (_, n, _) in STATE["runs"]}), latest=latest_id(),
-                    rungs=[dict(id=k, name=n, built=k in built, about=ABOUT.get(k, "")) for k, n in LADDER],
+                    rungs=[dict(id=k, name=n, built=k in built, about=ABOUT.get(k, ""), sees=SEES.get(k, "")) for k, n in LADDER],
                     live=bool(s["api_key"] and s["base_url"] and s["model"]), model=s["model"],
                     search="tavily" if s["tavily"] else "none"))
             if u.path == "/api/diff":

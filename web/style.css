@@ -438,3 +438,7 @@ details.full > p { color: var(--ink-2); font-size: 13px; }
 .anchor > p.nil { margin: 0 0 4px; font-size: 12.5px; }
 .anchor-row { margin-top: 12px; }
 .newinfo { font-size: 12.5px; color: var(--warn); }
+
+/* what each rung can see */
+.rail p.sees, p.sees { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.cmp .rname .sees { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-top: 3px; line-height: 1.35; }

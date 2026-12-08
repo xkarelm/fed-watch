@@ -110,7 +110,7 @@ function renderTop() {
        <b>${r.id}</b><span>${esc(r.name)}</span></button>`).join("");
   const st = $("status");
   st.className = "status" + (S.live ? "" : " mock");
-  st.innerHTML = `<i></i>${S.live ? esc(S.model) : "Mock mode · no key in .env"}`;
+  st.innerHTML = `<i></i>${S.live ? esc(S.model) : "Saved runs"}`;
 }
 
 /* ------------------------------------------------------------------ render: main */
@@ -491,15 +491,24 @@ function noteHtml(n, bad, run) {
         ${c.official ? '<span class="off">official</span>' : ""}</div></li>`).join("") + `</ul>`);
   }
   const an = extra.anchor;
-  if ((extra.said || []).length || (an && an.items.length)) {
+  const rr = (run && run.rung) || S.rung, sent = rr && rr !== "v0";      // v1 and up: the recent Fed context is sent to the model
+  const cited = sent ? (n.recent || []) : [];
+  if ((extra.said || []).length || (an && an.items.length) || cited.length) {
     const hits = (extra.said || []).reduce((a, it) => a + it.hits.filter((x) => !x.same_as).length, 0) + (an ? an.items.length : 0);
     const anchorHtml = an ? `<div class="anchor"><div class="anchor-t">${an.url ? `<a href="${esc(an.url)}" target="_blank" rel="noopener">${esc(an.title)} ↗</a>` : esc(an.title)}</div>
         <p class="nil">Found by code; not used for the call.${an.note ? " " + esc(an.note) : ""}</p>` +
       an.items.map((it) => `<div class="anchor-row"><div class="said-h"><span class="chg-tag ${tone(it.tag)}">${esc(it.tag.toLowerCase())}</span> ${esc(it.topic)}</div>
         ${it.sentence ? `<div class="said-q"><div class="q ${it.checked ? "" : "unv"}">“${esc(it.sentence)}”</div><div class="src"><span class="nil">matched on ${esc(it.shared.join(", "))}</span></div></div>`
           : `<div class="said-q"><span class="newinfo">Not in the statement: new information</span></div>`}</div>`).join("") + `</div>` : "";
-    h += fold("Other releases said", hits, "", anchorHtml + ((extra.said || []).length ? (an ? `<div class="anchor-t others">Other releases</div>` : "") +
-      `<p class="nil">Retrieved by code, not used for the call · searched ${esc(extra.said_docs.join("; "))}.${extra.said_note ? " " + esc(extra.said_note) : ""}</p>` : "") +
+    const citedHtml = cited.length ? `<div class="anchor-t">Cited by the model</div><ul class="ctx">` + cited.map((c) => {
+        const src = c.type ? `${esc(TYPE_TITLE[c.type] || c.type)} · ${esc(fmtShort(c.date))}` : `passage ${esc(c.passage ?? "?")}`;
+        return `<li><div class="t">${esc(c.note || "")}</div>${c.quote ? `<div class="q ${c.verified ? "" : "unv"}">“${esc(c.quote)}”${c.verified ? "" : '<span class="unv-tag">not found in passage</span>'}</div>` : ""}
+          <div class="src">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${src} ↗</a>` : src}</div></li>`;
+      }).join("") + `</ul>` : "";
+    const lead = sent ? `Sent to the model (${rr === "v1" ? "whole documents" : "top 2 passages per change"}) · matches below found by code · searched`
+      : "Retrieved by code, not used for the call · searched";
+    h += fold(sent ? "Recent Fed context · sent to the model" : "Other releases said", hits + cited.length, "", citedHtml + anchorHtml + ((extra.said || []).length ? (an || cited.length ? `<div class="anchor-t others">Other releases</div>` : "") +
+      `<p class="nil">${lead} ${esc((extra.said_docs || []).join("; "))}.${extra.said_note ? " " + esc(extra.said_note) : ""}</p>` : "") +
       (extra.said || []).map((it) => `<div class="said"><div class="said-h"><span class="chg-tag ${tone(it.tag)}">${esc(it.tag.toLowerCase())}</span> ${esc(it.topic)}</div>` +
         it.hits.map((x) => {
           const src = `${esc(x.type)} · ${esc(fmtShort(x.date))}`;
@@ -571,7 +580,7 @@ function comparePanel() {
   const runs = Object.values(tally).reduce((a, b) => a + b, 0);
   const rows = built.map((r) => {
     const x = S.runs[r.id];
-    const name = `<td class="rname"><b>${r.id}</b><span>${esc(r.name.replace(/^\+\s*/, ""))}</span></td>`;
+    const name = `<td class="rname"><b>${r.id}</b><span>${esc(r.name.replace(/^\+\s*/, ""))}</span>${r.sees ? `<div class="sees">${esc(r.sees.replace(/^Sees: /, ""))}</div>` : ""}</td>`;
     if (!x) return `<tr class="${r.id === S.rung ? "cur" : ""}">${name}
       <td colspan="4" class="nil">${S.running ? "Running…" : "Not run"}</td>
       <td><button class="link-btn" data-act="run-one" data-rung="${r.id}" ${S.running || !canRun(r.id) ? "disabled" : ""}>Run</button></td></tr>`;
@@ -595,7 +604,7 @@ function comparePanel() {
 /* ------------------------------------------------------------------ render: rail */
 function renderRail() {
   const r = S.runs[S.rung], ro = rungObj(S.rung);
-  let h = `<h3>${esc(S.rung)} · ${esc((ro.name || "").replace(/^\+\s*/, ""))}</h3><p class="about">${esc(ro.about || "")}</p>`;
+  let h = `<h3>${esc(S.rung)} · ${esc((ro.name || "").replace(/^\+\s*/, ""))}</h3><p class="about">${esc(ro.about || "")}</p>${ro.sees ? `<p class="sees">${esc(ro.sees)}</p>` : ""}`;
   if (S.running && (S.running === S.rung || S.running === "all")) h += `<div class="loading"><div class="line"><div class="spin"></div>Working…</div></div>`;
   else if (!r) h += `<p class="muted">Not run on this release yet.</p>`;
   else {

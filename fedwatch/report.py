@@ -497,6 +497,10 @@ def brief(new, run: dict, rung_name: str, model: str, recent=(), rate_path=(), d
         said_note=("A press conference may use the statement from the same day: the statement is released at 2:00 p.m., "
                    "before the press conference at 2:30 p.m.")
                   if any(d.doc_type == "statement" and _avail(d) == released for d in said_docs) else "",
+        ctx_title="Recent Fed context · sent to the model" if rung not in ("", "v0") else "What the other releases said",
+        ctx_lead=(f"Sent to the model ({'whole documents' if rung == 'v1' else 'top 2 passages per change'}); matches below found by code."
+                  if rung not in ("", "v0") else "Retrieved by code; not used for the call."),
+        cited=[c for c in (note.get("recent") or []) if isinstance(c, dict)] if rung not in ("", "v0") else [],
         bottom=bottom, rows=rows, said=said, anchor=anchor, said_docs=[_doc_label(TYPE_TITLE.get(d.doc_type, d.doc_type), d.date,
                                                                     _avail(d)) for d in said_docs],
         history=_wording_history(material, code, new, recent_docs),
@@ -637,8 +641,17 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
                      + ("" if c["checked"] else " *(quote not found in source)*"))
         L.append("")
     an = B["anchor"]
-    if B["said"] or (an and an["items"]):
-        L += ["## What the other releases said", ""]
+    cited = B["cited"]
+    if B["said"] or (an and an["items"]) or cited:
+        L += [f"## {B['ctx_title']}", ""]
+    if cited:
+        L += ["### Cited by the model", ""]
+        for c in cited:
+            src = _doc_label(TYPE_TITLE.get(c["type"], c["type"]), c.get("date") or "", c.get("released") or "") if c.get("type") else f"passage {c.get('passage')}"
+            src = f"[{src}]({c['url']})" if c.get("url") else src
+            L.append(f"- {_md(c.get('note') or '')} “{_md(c.get('quote') or '')}” ({src})"
+                     + ("" if c.get("verified") else " *(quote not found in passage)*"))
+        L.append("")
     if an and an["items"]:
         t = f"[{an['title']}]({an['url']})" if an.get("url") else an["title"]
         L += [f"### {t}", "", "*Found by code; not used for the call.*" + (f" *{an['note']}*" if an["note"] else ""), ""]
@@ -647,8 +660,8 @@ def build_markdown(new, run: dict, rung_name: str, model: str, **kw) -> str:
                      + (f"\u201c{_md(it['sentence'])}\u201d" if it["sentence"] else "*Not in the statement: new information*"))
         L.append("")
     if B["said"]:
-        L += (["### Other releases", ""] if an and an["items"] else []) + [
-              "*Retrieved by code; not used for the call.* Searched: " + "; ".join(B["said_docs"]) + ".", ""]
+        L += (["### Other releases", ""] if (an and an["items"]) or cited else []) + [
+              f"*{B['ctx_lead']}* Searched: " + "; ".join(B["said_docs"]) + ".", ""]
         for it in B["said"]:
             L += [f"**{_md(it['topic'])}** ({it['tag'].capitalize()})", ""]
             for h in it["hits"]:
@@ -930,9 +943,18 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
             story.append(P(f"&bull; {e(c['claim'])} <i>“{e(c['quote'])}”</i>{ver} [{src}]", S["body"]))
             story.append(Spacer(1, 3))
     an = B["anchor"]
+    if B["cited"]:
+        story.append(section(B["ctx_title"]))
+        story.append(P("Cited by the model", S["h2"]))
+        for c in B["cited"]:
+            src = e(_doc_label(TYPE_TITLE.get(c["type"], c["type"]), c.get("date") or "", c.get("released") or "")) if c.get("type") else f"passage {e(str(c.get('passage')))}"
+            src = f'<link href="{e(c["url"])}" color="#2563EB">{src}</link>' if c.get("url") else src
+            ver = "" if c.get("verified") else f' <font color="{WARN}">(quote not found in passage)</font>'
+            story.append(P(f"&bull; {e(c.get('note') or '')} <i>“{e(c.get('quote') or '')}”</i>{ver} [{src}]", S["body"]))
+            story.append(Spacer(1, 3))
     if an and an["items"]:
         t = f'<link href="{e(an["url"])}" color="#2563EB">{e(an["title"])}</link>' if an.get("url") else e(an["title"])
-        lead = [section("What the other releases said"), P(f"<b>{t}</b>", S["h2"]),
+        lead = ([] if B["cited"] else [section(B["ctx_title"])]) + [P(f"<b>{t}</b>", S["h2"]),
                 P("<b>Found by code; not used for the call.</b>" + (f" {e(an['note'])}" if an["note"] else ""), S["intro"]),
                 Spacer(1, 4)]
         rows = [[P(f"{tag_html(it['tag'])}<br/><b>{e(it['topic'])}</b>", S["body"]),
@@ -940,8 +962,8 @@ def build_pdf(new, run: dict, rung_name: str, model: str, **kw) -> bytes:
                    else f'<font color="{WARN}">Not in the statement: new information</font>', S["body"])] for it in an["items"]]
         story.append(KeepTogether(lead + [grid(rows, [1.75 * inch, W - 1.75 * inch], header=False)]))
     if B["said"]:
-        lead = [P("Other releases", S["h2"]) if an and an["items"] else section("What the other releases said"),
-                P("<b>Retrieved by code; not used for the call.</b> Searched: " + e("; ".join(B["said_docs"])) + "."
+        lead = [P("Other releases", S["h2"]) if (an and an["items"]) or B["cited"] else section(B["ctx_title"]),
+                P(f"<b>{e(B['ctx_lead'])}</b> Searched: " + e("; ".join(B["said_docs"])) + "."
                   + (f" {e(B['said_note'])}" if B["said_note"] else ""), S["intro"]), Spacer(1, 4)]
         cw = [1.75 * inch, W - 1.75 * inch]
         for it in B["said"]:

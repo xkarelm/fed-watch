@@ -81,6 +81,8 @@ In the app, pick a release and a rung. Saved runs load instantly. **Run** makes 
 
 From [`results/summary_final.md`](results/summary_final.md): one run per pair; final runs with the recent Fed context for every rung from v1 (v0 from `results/*_v0_json/`). Cost ($ per note) and seconds are medians per note. Flagged = mixed meetings flagged / clear meetings flagged.
 
+The video was recorded on an earlier run (6 of 9 calls); final numbers are here.
+
 | Dev (14 + 3 controls) | Changes found | Direction right | Overall call | Quotes exact | $ per note | Seconds | Flagged |
 |---|---|---|---|---|---|---|---|
 | v0 | 0/48 | n/a | 6/17 | n/a | 0.005 | 5.1 | |
@@ -122,7 +124,7 @@ The final runs (156 notes) cost $4.91. Earlier runs without the recent context a
 | `eval.py` | evaluation and free rescoring |
 | `data/` | corpus, answer keys (`labels/`), saved demo runs, downloader |
 | `results/` | saved runs and scores; `summary_final.md` has the official tables |
-| `docs/` | deck (PPTX and PDF), impact model |
+| `docs/` | [deck (PDF)](docs/FedWatch_deck_final.pdf), impact model |
 | `tests/` | rate-path and recent-context tests |
 
 Team: Sacha Elalouf · Karel Moryoussef · Ana Cioata · Ghadi Ghaddaf
