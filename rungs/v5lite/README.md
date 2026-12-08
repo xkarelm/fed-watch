@@ -9,12 +9,17 @@ Two layers, in `fedwatch/selfcheck.py`. (1) A self-check in the prompt, rules A-
 ## What the model receives
 The same input as v2. System prompt: [`prompt.txt`](prompt.txt) = v2's prompt with the self-check rules A-F inserted before its output format. Code: `run_v5` (`base="v2"`).
 
+## What it can see
+| Rung | Model sees | Date guard |
+|---|---|---|
+| v5-lite | v2's input (own prompt with the self-check) | as v2 |
+
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds | Flagged: mixed · clear |
 |---|---|---|---|---|---|---|---|---|---|
-| Development (14 pairs + 3 controls) | v5-lite | 48/48 | 44/47 (94%) | 17/17 | 4 | 178/178 | $0.029 | 19.2 | 5/5 · 0/12 |
-| Unseen (9 pairs) | v5-lite | 28/28 | 25/28 (89%) | 6/9 | 2 | 89/89 | $0.019 | 10.7 | 1/3 · 0/6 |
+| Development (14 pairs + 3 controls) | v5-lite | 48/48 | 43/48 (90%) | 16/17 | 7 | 176/176 | $0.026 | 13.0 | 4/5 · 0/12 |
+| Unseen (9 pairs) | v5-lite | 28/28 | 24/27 (89%) | 7/9 | 1 | 95/95 | $0.025 | 10.8 | 2/3 · 1/6 |
 
-One run per pair; medians for cost and seconds; source: `results/dev/summary.md`, `results/holdout/summary.md`. Combined scorecard: `results/summary_final.md`.
+One run per pair; medians for cost and seconds; source: `results/dev_final/summary.md`, `results/holdout_final/summary.md` (final runs, Dec 8, 2026, with the recent Fed context). Combined scorecard: `results/summary_final.md`; earlier runs without the context: `results/archive/`.
 
-v5-lite is the shipped version. On unseen meetings it got the overall call right 6/9 times vs 5/9 for v5, and 25/28 directions vs 24/27, at $0.019 vs $0.025 a note (about 75% of the cost; about 70% on development, $0.029 vs $0.041). The rules were written while studying the development set, so the development gain (17/17 for both) is in-sample; on unseen meetings both are within one meeting of their base rungs (v2 5/9, v4 5/9). The analyst makes the headline call, especially on flagged meetings.
+v5-lite is the shipped version and the most accurate rung on both sets in the final runs: 16/17 overall calls on development and 7/9 on unseen meetings (v5: 14/17 and 6/9), at $0.025-0.026 a note vs $0.032 for v5. The rules were written while studying the development set, so the development result is in-sample. The analyst makes the headline call, especially on flagged meetings.

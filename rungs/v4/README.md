@@ -9,12 +9,17 @@ Memory. Code searches every Fed document in `data/corpus/` that was public befor
 ## What the model receives
 Everything v2 receives, plus the numbered archive passages with their dates and "what happened next". System prompt: [`prompt.txt`](prompt.txt) = v2's prompt plus rules for archive passages and a "precedents" field; output limit 8,000 tokens.
 
+## What it can see
+| Rung | Model sees | Date guard |
+|---|---|---|
+| v4 | v2's input + Fed archive passages (BM25) + what the Committee did next | same as v1; archive documents released before the release; outcomes only from meetings before it |
+
 ## Result
 | Set | Rung | Changes found | Direction right | Overall call right | Noise | Quotes exact | $ per note | Seconds |
 |---|---|---|---|---|---|---|---|---|
-| Development (14 pairs + 3 controls) | v4 | 48/48 | 37/45 (82%) | 13/17 | 6 | 177/177 | $0.029 | 13.9 |
-| Unseen (9 pairs) | v4 | 28/28 | 23/27 (85%) | 5/9 | 3 | 91/91 | $0.024 | 11.4 |
+| Development (14 pairs + 3 controls) | v4 | 48/48 | 34/43 (79%) | 12/17 | 5 | 174/174 | $0.030 | 13.6 |
+| Unseen (9 pairs) | v4 | 28/28 | 24/28 (86%) | 6/9 | 2 | 96/96 | $0.032 | 13.0 |
 
-One run per pair; medians for cost and seconds; source: `results/dev_ragfix/summary.md`, `results/holdout_ragfix/summary.md` (re-run Dec 7, 2026 after fixing a rate-path bug that sent wrong and post-release outcomes to the model; the first runs are kept in `results/dev/` and `results/holdout/`). Combined scorecard: `results/summary_final.md`.
+One run per pair; medians for cost and seconds; source: `results/dev_final/summary.md`, `results/holdout_final/summary.md` (final runs, Dec 8, 2026, with the recent Fed context). Combined scorecard: `results/summary_final.md`; earlier runs without the context: `results/archive/`.
 
-The archive did not improve the overall call compared with v2: 13/17 vs 14/17 on development, 5/9 each on unseen meetings.
+The archive did not improve the overall call compared with v2: 12/17 vs 14/17 on development, 6/9 vs 5/9 on unseen meetings. v4 and v5 use the rate-path fix of Dec 7, 2026; the runs before and after the fix are in `results/archive/`.

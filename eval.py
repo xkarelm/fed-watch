@@ -5,9 +5,9 @@ Usage (from the project folder):
     python3 eval.py --rungs v2 --pairs 14 --out scratch/v2_pair14     # one live run, to measure real cost per run
     python3 eval.py --out scratch/new_run        # all rungs (v0-v4) on all 14 pairs + 3 control pairs
     python3 eval.py --rungs v2,v4 --pairs 12-14 --repeats 3 --out scratch/repeats   # consistency check
-    python3 eval.py --rescore --out results/dev  # re-score the frozen dev runs in place (free)
+    python3 eval.py --rescore --out results/dev_final  # re-score the final dev runs in place (free)
 
---out is required except with --dry-run: results/dev and results/holdout hold the frozen evaluation, and runs
+--out is required except with --dry-run: results/dev_final and results/holdout_final hold the official evaluation, and runs
 are appended to the output folder, so nothing is written there unless you name the folder yourself.
 
 Inputs
@@ -181,7 +181,7 @@ def main():
     ap.add_argument("--labels", default=None,
                     help="answer-key file inside data/labels/ (default: dev_labels.xlsx); "
                          "e.g. unseen_labels.xlsx for the held-out test")
-    ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/dev and results/holdout hold the frozen evaluation")
+    ap.add_argument("--out", default=None, help="output folder, required except with --dry-run (which uses scratch/dry-run); results/dev_final and results/holdout_final hold the official evaluation")
     ap.add_argument("--rescore", action="store_true",
                     help="free: re-score the saved runs in <--out>/runs.jsonl with the current labels and rules")
     ap.add_argument("--explain", action="store_true", help="with --rescore: show the decision for every change")
@@ -189,8 +189,8 @@ def main():
     a = ap.parse_args()
     global LABELS, OUT
     if not a.out and not a.dry_run:
-        sys.exit("Refusing to write without --out: results/dev and results/holdout hold the frozen evaluation.\n"
-                 "Name the output folder, e.g.  --out scratch/my_run   (or --out results/dev to re-score the frozen runs on purpose).")
+        sys.exit("Refusing to write without --out: results/dev_final and results/holdout_final hold the official evaluation.\n"
+                 "Name the output folder, e.g.  --out scratch/my_run   (or --out results/dev_final to re-score the official runs on purpose).")
     if a.labels:
         LABELS = a.labels if os.path.isabs(a.labels) else os.path.join(LABELS_DIR, a.labels)
     if a.out:
